@@ -179,8 +179,9 @@ export class EnemyManager {
     this.pendingSpawns = [];
     this.spawnTimer = 0;
 
-    // 关卡模式规则覆盖（endless / censer / blitz / sniper）
+    // 关卡模式规则覆盖（endless / censer / blitz / sniper / practice / pvp）与联机房客傀儡同步标记
     this.modeRules = { type: "endless" };
+    this.remoteSynced = false;
 
     // 敌军朱砂墨丸弹体池 (带焦墨勾线的高对比矿彩丸，在宣纸背景下极其醒目!)
     this.projGeo = new THREE.SphereGeometry(0.17, 10, 8);
@@ -489,10 +490,11 @@ export class EnemyManager {
   }
 
   startNextWave(onWaveBanner) {
+    const modeType = this.modeRules?.type || "endless";
+    if (modeType === "pvp" || this.remoteSynced) return;
     this.wave++;
     this.waveActive = true;
     this.waveClearPending = false;
-    const modeType = this.modeRules?.type || "endless";
     const isBossWave = modeType === "endless" ? this.wave % 3 === 0 : modeType === "censer" && this.wave === 3;
 
     this.pendingSpawns = [];
@@ -514,8 +516,9 @@ export class EnemyManager {
       for (let i = 0; i < 4; i++) this.pendingSpawns.push("mech");
       for (let i = 0; i < 3; i++) this.pendingSpawns.push("sniper");
     } else {
-      const droneCount = 2 + Math.min(5, Math.floor((this.wave + 1) * 0.7));
-      const mechCount = 1 + Math.min(5, Math.floor(this.wave * 0.75));
+      const coopExtra = Math.max(0, (this.modeRules?.coopPlayers || 1) - 1);
+      const droneCount = 2 + Math.min(5, Math.floor((this.wave + 1) * 0.7)) + coopExtra;
+      const mechCount = 1 + Math.min(5, Math.floor(this.wave * 0.75)) + Math.floor(coopExtra * 0.8);
       const crawlerCount = this.wave >= 1 ? 1 + Math.min(5, Math.floor(this.wave * 0.85)) : 0;
       const sniperCount = this.wave >= 2 ? 1 + Math.min(3, Math.floor((this.wave - 1) * 0.55)) : 0;
       for (let i = 0; i < droneCount; i++) this.pendingSpawns.push("drone");
@@ -645,7 +648,46 @@ export class EnemyManager {
     this.scene.add(group);
     this.enemies.push(enemy);
     this.particles.spawnFlashLight(spawnPos.clone().add(new THREE.Vector3(0, 1.5, 0)), 0x1d7f84, 10, 0.28);
+    // 联机合作客机同步方法：直接按房主权威快照创建/平滑插值/清除敌军
     return enemy;
+  }
+
+  /** 联机合作客机：按房主广播的敌军快照同步实体存在、目标位姿、血量与首领阶段 */
+  syncFromHost(list, wave) {
+    if (typeof wave === "number" && wave > 0) this.wave = wave;
+    const seen = new Set();
+    for (const item of list) {
+      seen.add(item.id);
+      let e = this.enemies.find((x) => x.id === item.id);
+      if (!e) {
+        e = this.spawnEnemy(item.t || "mech", new THREE.Vector3(item.x || 0, item.y || 0, item.z || 0));
+        if (!e) continue;
+        e.id = item.id;
+        e.group.position.set(item.x || 0, item.y || 0, item.z || 0);
+        e.group.rotation.y = item.yaw || 0;
+        e.syncTargetPos = new THREE.Vector3(item.x || 0, item.y || 0, item.z || 0);
+        e.syncTargetYaw = item.yaw || 0;
+      }
+      e.maxHp = item.mhp || e.maxHp;
+      e.hp = item.hp ?? e.hp;
+      e.bossPhase = item.ph || 1;
+      if (e.nodes.shieldRing) e.nodes.shieldRing.visible = Boolean(item.shd);
+      if (!e.syncTargetPos) e.syncTargetPos = e.group.position.clone();
+      e.syncTargetPos.set(item.x || 0, item.y || 0, item.z || 0);
+      e.syncTargetYaw = item.yaw || 0;
+      e.alive = true;
+    }
+
+    for (let i = this.enemies.length - 1; i >= 0; i--) {
+      const e = this.enemies[i];
+      if (!seen.has(e.id)) {
+        const deathPos = e.group.position.clone().add(new THREE.Vector3(0, e.spec.isFlying ? 0 : e.spec.height * 0.5, 0));
+        this.particles.spawnExplosion(deathPos, e.spec.isBoss ? 2.2 : 1.0, 0xd43022);
+        this.scene.remove(e.group);
+        e.alive = false;
+        this.enemies.splice(i, 1);
+      }
+    }
   }
 
   /**
@@ -1042,6 +1084,48 @@ export class EnemyManager {
 
     this.particles.clearSniperLasers();
     let laserSlot = 0;
+
+    // 联机 PvP 模式不刷新 AI 敌军
+    if (modeType === "pvp") return;
+
+    // 联机合作客机模式：跳过本地 AI 寻路与刷怪，仅平滑插值房主权威快照与受击闪烁
+    if (this.remoteSynced) {
+      const smooth = Math.min(1, dt * 14);
+      for (const e of this.enemies) {
+        if (!e.alive) continue;
+        if (e.syncTargetPos) e.group.position.lerp(e.syncTargetPos, smooth);
+        if (typeof e.syncTargetYaw === "number") {
+          let dy = e.syncTargetYaw - e.group.rotation.y;
+          while (dy > Math.PI) dy -= Math.PI * 2;
+          while (dy < -Math.PI) dy += Math.PI * 2;
+          e.group.rotation.y += dy * smooth;
+        }
+        if (e.nodes.rotorL) e.nodes.rotorL.rotation.y += dt * 26;
+        if (e.nodes.rotorR) e.nodes.rotorR.rotation.y -= dt * 26;
+        if (e.nodes.shieldRing && e.nodes.shieldRing.visible) e.nodes.shieldRing.rotation.y += dt * 1.45;
+        if (e.hitFlash > 0) {
+          e.hitFlash -= dt;
+          if (!e.isFlashing) {
+            e.isFlashing = true;
+            for (const item of e.mats) {
+              if (item.origEmissive) {
+                item.mat.emissive.setHex(0xf4e8d2);
+                item.mat.emissiveIntensity = 1.45;
+              }
+            }
+          }
+        } else if (e.isFlashing) {
+          e.isFlashing = false;
+          for (const item of e.mats) {
+            if (item.origEmissive) {
+              item.mat.emissive.copy(item.origEmissive);
+              item.mat.emissiveIntensity = item.origIntensity;
+            }
+          }
+        }
+      }
+      return;
+    }
 
     // 1. 波次刷新与清波检测（支持无尽/守护香炉波次，以及限时破阵/狙击试炼持续补怪！）
     const aliveCount = this.enemies.reduce((acc, e) => acc + (e.alive ? 1 : 0), 0);

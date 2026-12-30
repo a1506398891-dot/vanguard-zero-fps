@@ -93,6 +93,7 @@ export class GameLoop {
         onDeflectedHit: (res, pt) => g.combat.onDeflectedHit(res, pt),
         onAudioCue: (key, label, pos, urgent) => g.hud.pushSubtitle(key, label, pos, g.player, urgent),
         onWaveClear: (clearedWave) => {
+          if (g.mp?.onHostCoopWaveClear(clearedWave)) return;
           if (!g.modes?.onWaveCleared(clearedWave)) {
             g.shop.open(clearedWave);
           }
@@ -101,6 +102,7 @@ export class GameLoop {
 
       g.modes?.update(worldDt);
       g.hazards?.update(worldDt);
+      g.mp?.update(worldDt);
       g.particles.update(worldDt, (p0, p1) => g.combat.rocketHitCheck(p0, p1), g.pipeline.camera.position);
       g.weather?.update(worldDt, g.player.pos);
       g.tutorial.update(realDt);
@@ -110,6 +112,7 @@ export class GameLoop {
         weatherLabel: g.weather?.getLabel() || "",
         censerPos: g.modes?.modeId === "censer" && g.modes.censerGroup?.visible ? g.modes.censerPos : null,
         jarPositions: g.hazards?.getActivePositions() || [],
+        remotePlayers: g.mp?.isActive() ? g.mp.avatars.getRadarEntries() : [],
       });
 
       const hpRatio = g.player.health / Math.max(1, g.player.maxHealth);

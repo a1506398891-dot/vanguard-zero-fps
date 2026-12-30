@@ -135,6 +135,7 @@ export class CombatSystem {
       // 成就统计与新关卡模式目标进度推进
       g.achievements?.recordKill(res, weaponCfg.id, g.stats.streak, Boolean(g.player.isHoldingBreath));
       g.modes?.onEnemyKilled(res, g.loop.lastScopeBlend > 0.45);
+      g.mp?.recordHostCoopKill?.(res.score + streakBonus);
 
       // 四象丹青灵符击杀触发：白虎嗜血 / 玄武满匣 / 朱雀爆裂
       const bl = g.blessings || {};
@@ -205,6 +206,7 @@ export class CombatSystem {
       const right = new THREE.Vector3(1, 0, 0).applyQuaternion(g.pipeline.camera.quaternion).normalize();
       const up = new THREE.Vector3(0, 1, 0).applyQuaternion(g.pipeline.camera.quaternion).normalize();
       g.particles.spawnBladeSlash(eye, baseDir, right, up, g.weapons.slashCombo);
+      g.mp?.broadcastVfx?.("slash", { from: [eye.x, eye.y, eye.z], dir: [baseDir.x, baseDir.y, baseDir.z], combo: g.weapons.slashCombo });
 
       // 主动扫飞前方扇区全部敌军弹丸 + 顺势斩爆前方庭院火药坛
       g.enemies.deflectNearbyProjectiles(eye, baseDir, weaponCfg.deflectRange || 5.8, (proj) =>
@@ -212,9 +214,24 @@ export class CombatSystem {
       );
       g.hazards?.detonateInRadius(eye.clone().addScaledVector(baseDir, 2.8), 3.4);
 
-      // 横扫近战范围全部敌军（5.2m 弧形扇区，强硬直与折臂判定）
+      // PvP 陌刀横扫远程侠客对手
       let hitAny = false;
       const range = weaponCfg.range || 5.2;
+      if (g.mp?.isPvp()) {
+        for (const av of g.mp.avatars.avatars.values()) {
+          if (!av.alive) continue;
+          const center = av.pos.clone().add(new THREE.Vector3(0, 1.1, 0));
+          const toA = center.clone().sub(eye);
+          const dist = toA.length();
+          if (dist > range + 0.6) continue;
+          const dot = dist > 0.1 ? toA.clone().divideScalar(dist).dot(baseDir) : 1;
+          if (dot < 0.25 && dist > 1.8) continue;
+          hitAny = true;
+          g.mp.reportPvpHit(av.peerId, scaledDamage, dot > 0.88 || g.weapons.slashCombo === 2, weaponCfg.id, center);
+        }
+      }
+
+      // 横扫近战范围全部敌军（5.2m 弧形扇区，强硬直与折臂判定）
       for (const e of [...g.enemies.enemies]) {
         if (!e.alive) continue;
         const center = e.group.position.clone();
@@ -228,11 +245,15 @@ export class CombatSystem {
         hitAny = true;
         const isCrit = dot > 0.88 || g.weapons.slashCombo === 2;
         const hitLimb = e.spec.canDismember ? (Math.random() < 0.5 ? "armL" : "armR") : null;
-        const res = g.enemies.damageEnemy(e, scaledDamage, isCrit, weaponCfg.critMultiplier, center, baseDir.clone().negate(), {
-          staggerPower: weaponCfg.staggerPower || 1.65,
-          hitLimb,
-        });
-        this.processDamageResult(res, center, weaponCfg);
+        if (g.mp?.isCoopGuest()) {
+          g.mp.reportGuestEnemyHit(e, scaledDamage, isCrit, weaponCfg.critMultiplier, center, hitLimb, weaponCfg.staggerPower || 1.65);
+        } else {
+          const res = g.enemies.damageEnemy(e, scaledDamage, isCrit, weaponCfg.critMultiplier, center, baseDir.clone().negate(), {
+            staggerPower: weaponCfg.staggerPower || 1.65,
+            hitLimb,
+          });
+          this.processDamageResult(res, center, weaponCfg);
+        }
       }
       if (hitAny) g.stats.shotsHit++;
       return;
@@ -277,6 +298,18 @@ export class CombatSystem {
             }
             return true;
           }
+          if (g.mp?.isPvp()) {
+            const pHits = g.mp.avatars.raycastPlayersAnalytical(prevPos, segDir, maxD);
+            if (pHits.length > 0 && !arrow.hitIds.has(pHits[0].peerId)) {
+              arrow.hitIds.add(pHits[0].peerId);
+              if (!arrowScoredHit) {
+                arrowScoredHit = true;
+                g.stats.shotsHit++;
+              }
+              g.mp.reportPvpHit(pHits[0].peerId, arrow.damage, pHits[0].isCrit, weaponCfg.id, pHits[0].point);
+              return true;
+            }
+          }
           const eHits = g.enemies.raycastEnemiesAnalytical(prevPos, segDir, maxD);
           const pierceCritMult = weaponCfg.critMultiplier + (g.blessings?.qinglong_pierce || 0) * 0.45;
 
@@ -291,16 +324,20 @@ export class CombatSystem {
             }
             // 每多穿透一敌，箭势增伤 +18%，鼓励穿糖葫芦排兵狙杀！
             const pierceMult = 1.0 + (arrow.pierced - 1) * 0.18;
-            const res = g.enemies.damageEnemy(
-              enemy,
-              Math.round(arrow.damage * pierceMult),
-              h.isCrit,
-              pierceCritMult,
-              h.point,
-              h.normal,
-              { staggerPower: weaponCfg.staggerPower, hitLimb: h.hitLimb }
-            );
-            this.processDamageResult(res, h.point, weaponCfg);
+            if (g.mp?.isCoopGuest()) {
+              g.mp.reportGuestEnemyHit(enemy, Math.round(arrow.damage * pierceMult), h.isCrit, pierceCritMult, h.point, h.hitLimb, weaponCfg.staggerPower);
+            } else {
+              const res = g.enemies.damageEnemy(
+                enemy,
+                Math.round(arrow.damage * pierceMult),
+                h.isCrit,
+                pierceCritMult,
+                h.point,
+                h.normal,
+                { staggerPower: weaponCfg.staggerPower, hitLimb: h.hitLimb }
+              );
+              this.processDamageResult(res, h.point, weaponCfg);
+            }
             if (arrow.pierced >= 2) {
               g.hud.pushFeed(`穿云连弩 · 一箭穿杨 ×${arrow.pierced}！`, "#e2b24e");
               g.achievements?.recordCrossbowPierce?.(arrow.pierced);
@@ -338,16 +375,40 @@ export class CombatSystem {
         weaponCfg.splashRadius || 7.2,
         (hitPos, dmg, splashR) => {
           g.particles.spawnExplosion(hitPos, 2.2, 0xd43022);
+          g.mp?.broadcastVfx?.("explosion", { to: [hitPos.x, hitPos.y, hitPos.z], scale: 2.2, color: 0xd43022 });
           g.particles.spawnInkDecal(hitPos, new THREE.Vector3(0, 1, 0), 1.65, 5.5, 0x10151c);
           g.particles.spawnInkMist(hitPos.clone().add(new THREE.Vector3(0, 0.7, 0)), 1.6, 1.35, 0x181f28, 0.56);
           g.sound.playExplosion(true);
           g.player.addShake(0.14, 0.28);
           let hitOne = false;
           if ((g.hazards?.detonateInRadius(hitPos, splashR) || 0) > 0) hitOne = true;
-          g.enemies.applySplashDamage(hitPos, splashR, dmg, null, (res) => {
-            hitOne = true;
-            this.processDamageResult(res, res.enemy.group.position.clone().add(new THREE.Vector3(0, 1.4, 0)), weaponCfg);
-          });
+          if (g.mp?.isPvp()) {
+            for (const av of g.mp.avatars.avatars.values()) {
+              if (!av.alive) continue;
+              const d = av.pos.distanceTo(hitPos);
+              if (d <= splashR + 0.8) {
+                hitOne = true;
+                const falloff = Math.max(0.35, 1.0 - d / (splashR + 1.0));
+                g.mp.reportPvpHit(av.peerId, Math.round(dmg * falloff * 0.65), false, weaponCfg.id, av.pos.clone().add(new THREE.Vector3(0, 1.2, 0)));
+              }
+            }
+          } else if (g.mp?.isCoopGuest()) {
+            for (const e of g.enemies.enemies) {
+              if (!e.alive) continue;
+              const ep = e.group.position.clone().add(new THREE.Vector3(0, 1.1, 0));
+              const d = ep.distanceTo(hitPos);
+              if (d <= splashR + e.spec.radius) {
+                hitOne = true;
+                const falloff = Math.max(0.35, 1.0 - d / (splashR + e.spec.radius + 0.5));
+                g.mp.reportGuestEnemyHit(e, Math.round(dmg * falloff), false, 1.0, ep, null, 1.2);
+              }
+            }
+          } else {
+            g.enemies.applySplashDamage(hitPos, splashR, dmg, null, (res) => {
+              hitOne = true;
+              this.processDamageResult(res, res.enemy.group.position.clone().add(new THREE.Vector3(0, 1.4, 0)), weaponCfg);
+            });
+          }
           if (hitOne) g.stats.shotsHit++;
         }
       );
@@ -372,6 +433,7 @@ export class CombatSystem {
       const worldHit = this.raycastWorldAnalytical(eye, dir, 160);
       const maxDist = worldHit ? worldHit.distance : 160;
       const jarHit = g.hazards?.raycastJars(eye, dir, maxDist);
+      const pvpHits = g.mp?.isPvp() ? g.mp.avatars.raycastPlayersAnalytical(eye, dir, maxDist) : [];
       const enemyHits = g.enemies.raycastEnemiesAnalytical(eye, dir, maxDist);
 
       let beamEnd = worldHit ? worldHit.point.clone() : eye.clone().addScaledVector(dir, 140);
@@ -390,6 +452,14 @@ export class CombatSystem {
         }
       }
 
+      if (pvpHits.length > 0 && (!jarHit || pvpHits[0].distance < jarHit.distance)) {
+        const ph = pvpHits[0];
+        hitAny = true;
+        anyPelletHit = true;
+        g.mp.reportPvpHit(ph.peerId, scaledDamage, ph.isCrit, weaponCfg.id, ph.point);
+        if (weaponCfg.type !== "railgun") beamEnd = ph.point.clone();
+      }
+
       for (const h of enemyHits) {
         const enemy = h.enemy;
         if (!enemy || !enemy.alive) continue;
@@ -397,11 +467,15 @@ export class CombatSystem {
         hitAny = true;
         anyPelletHit = true;
 
-        const res = g.enemies.damageEnemy(enemy, scaledDamage, h.isCrit, effectiveCritMult, h.point, h.normal, {
-          staggerPower: weaponCfg.staggerPower,
-          hitLimb: h.hitLimb,
-        });
-        this.processDamageResult(res, h.point, weaponCfg);
+        if (g.mp?.isCoopGuest()) {
+          g.mp.reportGuestEnemyHit(enemy, scaledDamage, h.isCrit, effectiveCritMult, h.point, h.hitLimb, weaponCfg.staggerPower);
+        } else {
+          const res = g.enemies.damageEnemy(enemy, scaledDamage, h.isCrit, effectiveCritMult, h.point, h.normal, {
+            staggerPower: weaponCfg.staggerPower,
+            hitLimb: h.hitLimb,
+          });
+          this.processDamageResult(res, h.point, weaponCfg);
+        }
 
         if (weaponCfg.type !== "railgun") {
           beamEnd = h.point.clone();
@@ -429,10 +503,13 @@ export class CombatSystem {
 
       if (weaponCfg.type === "railgun") {
         g.particles.spawnRailgunBeam(muzzleWorld, beamEnd);
+        g.mp?.broadcastVfx?.("railgun", { from: [muzzleWorld.x, muzzleWorld.y, muzzleWorld.z], to: [beamEnd.x, beamEnd.y, beamEnd.z] });
       } else if (weaponCfg.type === "shotgun") {
         g.particles.spawnBulletTracer(muzzleWorld, beamEnd, weaponCfg.tracerColor, 0.026, 2.0, 145);
+        if (p === 0) g.mp?.broadcastVfx?.("tracer", { from: [muzzleWorld.x, muzzleWorld.y, muzzleWorld.z], to: [beamEnd.x, beamEnd.y, beamEnd.z], color: weaponCfg.tracerColor });
       } else {
         g.particles.spawnBulletTracer(muzzleWorld, beamEnd, weaponCfg.tracerColor, 0.036, 3.0, 130);
+        g.mp?.broadcastVfx?.("tracer", { from: [muzzleWorld.x, muzzleWorld.y, muzzleWorld.z], to: [beamEnd.x, beamEnd.y, beamEnd.z], color: weaponCfg.tracerColor });
       }
     }
 
@@ -471,6 +548,7 @@ export class CombatSystem {
       g.particles.spawnInkMist(p, 0.72 + i * 0.12, 0.65, i === 1 ? 0x1d7f84 : 0x141a22, 0.56);
     }
     g.achievements?.recordDash?.();
+    g.mp?.broadcastVfx?.("dash", { from: [origin.x, origin.y, origin.z] });
     return true;
   }
 
@@ -486,6 +564,14 @@ export class CombatSystem {
 
     const center = g.player.pos.clone();
     g.particles.spawnBossShockwave(center, 18.0);
+    g.mp?.broadcastVfx?.("ult", { from: [center.x, center.y, center.z] });
+    if (g.mp?.isPvp()) {
+      for (const av of g.mp.avatars.avatars.values()) {
+        if (av.alive && av.pos.distanceTo(center) <= 18.0) {
+          g.mp.reportPvpHit(av.peerId, 130, false, "ultimate", av.pos.clone().add(new THREE.Vector3(0, 1.2, 0)));
+        }
+      }
+    }
     for (let i = 0; i < 8; i++) {
       const ang = (i / 8) * Math.PI * 2;
       const mp = new THREE.Vector3(center.x + Math.cos(ang) * 4.2, center.y + 1.1, center.z + Math.sin(ang) * 4.2);
@@ -548,6 +634,7 @@ export class CombatSystem {
     if (sourcePos) g.hud.triggerDamageIndicator(sourcePos);
 
     if (dead) {
+      if (g.mp?.onLocalPlayerDead()) return;
       const acc = g.stats.shotsFired > 0 ? Math.round((g.stats.shotsHit / g.stats.shotsFired) * 100) : 0;
       this.finishAndRecordMatch(acc, { victory: false, subtitle: "此卷已终 · 战绩刻入风云榜" });
     }

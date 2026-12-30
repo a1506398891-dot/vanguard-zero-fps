@@ -44,6 +44,7 @@ export class MenuUIController {
       settings: "settings-screen",
       leaderboard: "leaderboard-screen",
       achievements: "achievements-screen",
+      multiplayer: "multiplayer-screen",
       gameover: "gameover-screen",
     };
     for (const [m, elId] of Object.entries(ids)) {
@@ -452,6 +453,50 @@ export class MenuUIController {
     const g = this.game;
 
     document.getElementById("btn-play").addEventListener("click", () => g.startNewMatch());
+    document.getElementById("btn-open-mp")?.addEventListener("click", () => g.mp?.openLobby());
+    document.getElementById("btn-close-mp")?.addEventListener("click", () => {
+      if (g.mp?.active && !g.mp.inMatch) g.mp.leaveRoom();
+      this.refreshMenuCards();
+      this.setMode("menu");
+    });
+    document.getElementById("btn-mp-create")?.addEventListener("click", () => {
+      g.mp?.createRoom({
+        playerName: document.getElementById("mp-player-name")?.value,
+        netMode: document.getElementById("mp-create-mode")?.value || "coop",
+        mapId: document.getElementById("mp-create-map")?.value || g.activeMapId,
+      });
+    });
+    document.getElementById("btn-mp-join")?.addEventListener("click", () => {
+      const code = document.getElementById("mp-join-code")?.value || "";
+      const name = document.getElementById("mp-player-name")?.value || "";
+      g.mp?.joinRoom(code, name);
+    });
+    document.getElementById("mp-mode-select")?.addEventListener("change", (e) => {
+      g.mp?.updateHostConfig(e.target.value, null);
+    });
+    document.getElementById("mp-map-select")?.addEventListener("change", (e) => {
+      g.mp?.updateHostConfig(null, e.target.value);
+    });
+    document.getElementById("btn-mp-copy-link")?.addEventListener("click", async () => {
+      const url = g.mp?.getInviteUrl() || "";
+      try {
+        await navigator.clipboard.writeText(url);
+        g.mp?._setStatus(`已复制邀请链接：${url}`);
+      } catch (_) {
+        g.mp?._setStatus(`请手动复制邀请链接：${url}`);
+      }
+    });
+    document.getElementById("btn-mp-copy-code")?.addEventListener("click", async () => {
+      const code = g.mp?.roomCode || "";
+      try {
+        await navigator.clipboard.writeText(code);
+        g.mp?._setStatus(`已复制房号 ${code}，发给好友即可进房！`);
+      } catch (_) {
+        g.mp?._setStatus(`当前房号：${code}`);
+      }
+    });
+    document.getElementById("btn-mp-start")?.addEventListener("click", () => g.mp?.hostStartMatch());
+    document.getElementById("btn-mp-leave")?.addEventListener("click", () => g.mp?.leaveRoom());
     document.getElementById("btn-continue").addEventListener("click", () => g.continueSavedMatch());
     document.getElementById("btn-armory").addEventListener("click", () => this.openArmory());
     document.getElementById("btn-close-armory").addEventListener("click", () => this.setMode("menu"));
@@ -492,12 +537,14 @@ export class MenuUIController {
     document.getElementById("btn-resume").addEventListener("click", () => g.resumePlay());
     document.getElementById("btn-restart").addEventListener("click", () => g.startNewMatch());
     document.getElementById("btn-back-menu").addEventListener("click", () => {
+      if (g.mp?.active) g.mp.leaveRoom();
       this.refreshMenuCards();
       this.setMode("menu");
     });
 
     document.getElementById("btn-retry").addEventListener("click", () => g.startNewMatch());
     document.getElementById("btn-over-menu").addEventListener("click", () => {
+      if (g.mp?.active) g.mp.leaveRoom();
       this.refreshMenuCards();
       this.setMode("menu");
     });

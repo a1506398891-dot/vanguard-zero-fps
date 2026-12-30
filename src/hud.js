@@ -506,10 +506,10 @@ export class HUDManager {
       }
     }
 
-    this._drawRadar(player, enemies, extra?.censerPos || null, extra?.jarPositions || null);
+    this._drawRadar(player, enemies, extra?.censerPos || null, extra?.jarPositions || null, extra?.remotePlayers || null);
   }
 
-  _drawRadar(player, enemies, censerPos = null, jarPositions = null) {
+  _drawRadar(player, enemies, censerPos = null, jarPositions = null, remotePlayers = null) {
     const ctx = this.radarCtx;
     const w = this.el.radarCanvas.width;
     const h = this.el.radarCanvas.height;
@@ -687,6 +687,40 @@ export class HUDManager {
       ctx.strokeStyle = e.spec.isBoss ? "#d8a034" : "#14181e";
       ctx.lineWidth = e.spec.isBoss ? 1.6 : 0.9;
       ctx.stroke();
+    }
+
+    // 联机队友（碧玉菱形）与 PvP 对手（朱砂金环点）
+    if (remotePlayers && remotePlayers.length) {
+      for (const rp of remotePlayers) {
+        const dx = rp.pos.x - player.pos.x;
+        const dz = rp.pos.z - player.pos.z;
+        const rx = dx * cosY - dz * sinY;
+        const rz = dx * sinY + dz * cosY;
+        const dist = Math.hypot(rx, rz);
+        const clamped = Math.min(dist, range - 2);
+        const scale = dist > 0.01 ? clamped / dist : 0;
+        const px = cx + ((rx * scale) / range) * rad;
+        const py = cy + ((rz * scale) / range) * rad;
+        ctx.save();
+        ctx.translate(px, py);
+        if (rp.isRival) {
+          ctx.beginPath();
+          ctx.arc(0, 0, 4.6, 0, Math.PI * 2);
+          ctx.fillStyle = "#d92620";
+          ctx.fill();
+          ctx.strokeStyle = "#f2c86a";
+          ctx.lineWidth = 1.6;
+          ctx.stroke();
+        } else {
+          ctx.rotate(Math.PI / 4);
+          ctx.fillStyle = "#26c4a4";
+          ctx.fillRect(-4.2, -4.2, 8.4, 8.4);
+          ctx.strokeStyle = "#14181e";
+          ctx.lineWidth = 1.2;
+          ctx.strokeRect(-4.2, -4.2, 8.4, 8.4);
+        }
+        ctx.restore();
+      }
     }
 
     // 玩家焦墨中心指针

@@ -63,7 +63,10 @@
 
         <div class="menu-footer">
           <div class="menu-actions">
-            <button id="btn-play" class="btn-primary">挥毫入阵 · 开始新战局</button>
+            <div class="menu-primary-row">
+              <button id="btn-play" class="btn-primary">挥毫入阵 · 开始新战局</button>
+              <button id="btn-open-mp" class="btn-accent mp-entry-btn">结伴联机 · 房号直连 (P2P)</button>
+            </div>
             <button id="btn-continue" class="btn-accent hidden">续写残卷 · 继续上次进度</button>
             <div class="menu-sub-actions four-col">
               <button id="btn-armory" class="btn-secondary">兵器谱与水墨画廊</button>
@@ -305,6 +308,94 @@
     </div>
   </div>
 
+  <!-- 5C. 零服务器 WebRTC P2P 结伴联机大厅（合作共斗 / 演武对决） -->
+  <div id="multiplayer-screen" class="overlay-screen hidden">
+    <div class="glass-card mp-shell">
+      <div class="armory-header">
+        <div>
+          <span class="brand-badge">结伴联机 · WEBRTC P2P 房号直连</span>
+          <h2>墨影结阵 · 合作共斗 & 侠客演武对决</h2>
+        </div>
+        <div class="armory-toolbar">
+          <button id="btn-close-mp" class="btn-primary small">返回卷首</button>
+        </div>
+      </div>
+      <div class="mp-body">
+        <div class="mp-name-bar">
+          <label for="mp-player-name">侠客名号</label>
+          <input id="mp-player-name" type="text" maxlength="12" placeholder="输入你的江湖名号..." />
+          <span id="mp-status-text" class="mp-status-pill">零服务器直连：建房生成房号或链接发给好友即可开黑（支持 2~4 人）</span>
+        </div>
+
+        <div id="mp-entry-panel" class="mp-entry-grid">
+          <div class="mp-card">
+            <h3>开房建阵（成为房主）</h3>
+            <p class="muted">生成 6 位房号与一键邀请链接，自由选择合作共斗或演武 PvP，好友点开即进房。</p>
+            <div class="setting-row">
+              <label for="mp-create-mode">联机玩法模式</label>
+              <select id="mp-create-mode">
+                <option value="coop">合作共斗（2~4 人并肩共斩机关神兽 & 双首领）</option>
+                <option value="pvp">墨影演武对决（1v1 / 混战 PvP · 率先 10 斩胜）</option>
+              </select>
+            </div>
+            <div class="setting-row">
+              <label for="mp-create-map">演武山水战境</label>
+              <select id="mp-create-map">
+                <option value="arena">云海墨山 · 宋风演武场</option>
+                <option value="foundry">赤壁熔金 · 冶铁古坊</option>
+                <option value="skyport">月夜青黛 · 天穹观星台</option>
+              </select>
+            </div>
+            <button id="btn-mp-create" class="btn-primary">创建联机房间</button>
+          </div>
+
+          <div class="mp-card">
+            <h3>凭号入阵（加入好友房间）</h3>
+            <p class="muted">输入房主发来的 6 位房号，或直接打开好友发来的 ?room=XXXXXX 邀请链接。</p>
+            <div class="setting-row">
+              <label for="mp-join-code">6 位联机房号</label>
+              <input id="mp-join-code" class="mp-code-input" type="text" maxlength="6" placeholder="例如：M8K4XP" />
+            </div>
+            <button id="btn-mp-join" class="btn-accent">凭房号加入此房</button>
+          </div>
+        </div>
+
+        <div id="mp-room-active-panel" class="mp-room-panel hidden">
+          <div class="mp-room-top">
+            <div class="mp-code-box">
+              <span>当前联机房号</span>
+              <strong id="mp-room-code-val">------</strong>
+            </div>
+            <div class="mp-share-actions">
+              <button id="btn-mp-copy-link" class="btn-secondary">一键复制邀请链接</button>
+              <button id="btn-mp-copy-code" class="btn-secondary">复制 6 位房号</button>
+              <button id="btn-mp-leave" class="btn-ghost">退出房间</button>
+            </div>
+          </div>
+          <div id="mp-room-meta" class="mp-room-meta">玩法：合作共斗 | 战境：云海墨山</div>
+          <div id="mp-host-config" class="mp-host-config">
+            <label>切换玩法
+              <select id="mp-mode-select">
+                <option value="coop">合作共斗 (Co-op)</option>
+                <option value="pvp">墨影演武对决 (PvP)</option>
+              </select>
+            </label>
+            <label>切换战境
+              <select id="mp-map-select">
+                <option value="arena">云海墨山 · 宋风演武场</option>
+                <option value="foundry">赤壁熔金 · 冶铁古坊</option>
+                <option value="skyport">月夜青黛 · 天穹观星台</option>
+              </select>
+            </label>
+          </div>
+          <div class="section-label">房内侠客名录（最多 4 人）</div>
+          <div id="mp-roster-list" class="mp-roster-list"></div>
+          <button id="btn-mp-start" class="btn-primary">号令开战 · 合作共斗</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- 6. Blender 兵器谱与水墨画廊 -->
   <div id="armory-screen" class="overlay-screen hidden">
     <div class="armory-shell glass-card">
@@ -397,6 +488,10 @@
       <canvas id="radar-canvas" width="144" height="144"></canvas>
       <div class="radar-tag">墨盘罗盘</div>
     </div>
+
+    <!-- 联机实时战功榜与复生倒计时横幅 -->
+    <div id="mp-scoreboard" class="mp-scoreboard hidden"></div>
+    <div id="mp-respawn-banner" class="mp-respawn-banner hidden">已落败 · 2.8s 后重入演武场...</div>
 
     <div id="killfeed" class="killfeed"></div>
     <div id="wave-banner" class="wave-banner hidden"></div>
@@ -553,6 +648,7 @@
     </div>
   </div>
 
+  <script src="./vendor/peerjs.min.js"></script>
   <script type="module" src="./src/main.js"></script>
 </body>
 </html>

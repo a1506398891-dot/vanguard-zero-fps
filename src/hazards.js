@@ -224,13 +224,14 @@ export class CourtyardHazardSystem {
     return triggered;
   }
 
-  /** 引爆指定朱砂火药坛：9.5m 朱砂墨焰巨爆 + 240 溅射重伤 + 连锁引爆邻近火药坛 */
-  detonateJar(jar) {
+  /** 引爆指定朱砂火药坛：9.5m 朱砂墨焰巨爆 + 240 溅射重伤 + 连锁引爆邻近火药坛（支持联机全房同步） */
+  detonateJar(jar, fromNetwork = false) {
     if (!jar || !jar.alive) return 0;
     jar.alive = false;
     jar.mesh.visible = false;
 
     const g = this.game;
+    if (!fromNetwork) g.mp?.broadcastJarDetonate?.(jar.id);
     const blastCenter = jar.pos.clone().add(new THREE.Vector3(0, 0.75, 0));
     g.particles.spawnExplosion(blastCenter, 2.5, 0xd93220);
     g.particles.spawnInkDecal(jar.pos.clone(), new THREE.Vector3(0, 1, 0), 2.3, 6.5, 0x10141c);
@@ -240,10 +241,22 @@ export class CourtyardHazardSystem {
 
     const jarCfg = { id: "jar", type: "hazard", critMultiplier: 1.5, staggerPower: 1.8 };
     let kills = 0;
-    g.enemies.applySplashDamage(blastCenter, 9.5, 240, null, (res) => {
-      if (res.killed) kills++;
-      g.combat.processDamageResult(res, res.enemy.group.position.clone().add(new THREE.Vector3(0, 1.4, 0)), jarCfg);
-    });
+    if (!fromNetwork && g.mp?.isPvp()) {
+      for (const av of g.mp.avatars.avatars.values()) {
+        if (!av.alive) continue;
+        const d = av.pos.distanceTo(blastCenter);
+        if (d <= 9.5) {
+          const falloff = Math.max(0.35, 1.0 - d / 10.0);
+          g.mp.reportPvpHit(av.peerId, Math.round(145 * falloff), false, "jar", av.pos.clone().add(new THREE.Vector3(0, 1.1, 0)));
+        }
+      }
+    }
+    if (!g.mp?.isCoopGuest()) {
+      g.enemies.applySplashDamage(blastCenter, 9.5, 240, null, (res) => {
+        if (res.killed) kills++;
+        g.combat.processDamageResult(res, res.enemy.group.position.clone().add(new THREE.Vector3(0, 1.4, 0)), jarCfg);
+      });
+    }
 
     g.hud.pushFeed(
       kills > 0 ? `朱砂火药坛引爆 · 借火斩落 ${kills} 尊敌机！` : "朱砂火药坛引爆 · 烈焰席卷庭院！",

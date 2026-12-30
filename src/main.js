@@ -27,6 +27,7 @@ import { WeatherSystem } from "./weather.js";
 import { GameModeController } from "./modes.js";
 import { AchievementSystem } from "./achievements.js";
 import { CourtyardHazardSystem } from "./hazards.js";
+import { MultiplayerController } from "./multiplayer.js";
 
 /**
  * 墨影先锋 VANGUARD ZERO — 主引擎装配与资产调度入口
@@ -91,6 +92,7 @@ class VanguardZeroGame {
     // 拆分后的业务子控制器（含天气、新模式、互动火药坛与成就皮肤）
     this.weather = new WeatherSystem(this.particles.vfxGroup);
     this.hazards = new CourtyardHazardSystem(this);
+    this.mp = new MultiplayerController(this);
     this.modes = new GameModeController(this);
     this.achievements = new AchievementSystem(this);
     this.tutorial = new TutorialController(this);
@@ -170,6 +172,7 @@ class VanguardZeroGame {
         document.getElementById("loading-screen").classList.add("hidden");
         this.ui.refreshMenuCards();
         this.setMode("menu");
+        this.mp?.checkUrlInvite();
       }, 240);
 
       this.loop.start();
@@ -445,6 +448,7 @@ class VanguardZeroGame {
   }
 
   async startNewMatch() {
+    if (this.mp?.active) this.mp.leaveRoom(true);
     this.sound.init();
     clearRunProgress();
     await this.loadAndActivateMap(this.activeMapId);
@@ -483,6 +487,7 @@ class VanguardZeroGame {
   }
 
   async continueSavedMatch() {
+    if (this.mp?.active) this.mp.leaveRoom(true);
     const saved = loadRunProgress();
     if (!saved) return this.startNewMatch();
     this.sound.init();
