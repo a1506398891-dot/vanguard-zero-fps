@@ -1,0 +1,13 @@
+# 仅发布网页运行所需静态资源，排除本地 Blender 源文件、重型测试产物与脚本
+blender_assets/
+tests/
+assets/renders/*.png
+__pycache__/
+*.pyc
+*.blend
+*.blend1
+*.log
+server.py
+启动游戏_VanguardZero.bat
+.DS_Store
+Thumbs.db

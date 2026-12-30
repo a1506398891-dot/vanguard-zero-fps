@@ -1,0 +1,703 @@
+import { formatKeyCode } from "./config.js";
+
+/**
+ * VANGUARD ZERO — 增强版战术 HUD
+ * 新增：360° 受击方向红色弧线指示器、4 种自定义准星样式与颜色、4 槽武器栏、信用点 CR、慢动作提示、新手交互引导
+ */
+export class HUDManager {
+  constructor() {
+    this.el = {
+      hud: document.getElementById("hud"),
+      hpBar: document.getElementById("hp-fill"),
+      hpText: document.getElementById("hp-text"),
+      shieldBar: document.getElementById("shield-fill"),
+      shieldText: document.getElementById("shield-text"),
+      dashBar: document.getElementById("dash-fill"),
+      dashText: document.getElementById("dash-text"),
+      qiBar: document.getElementById("qi-fill"),
+      qiText: document.getElementById("qi-text"),
+      qiWrap: document.getElementById("qi-pill-wrap"),
+      ammoCur: document.getElementById("ammo-cur"),
+      ammoRes: document.getElementById("ammo-res"),
+      weaponName: document.getElementById("weapon-name"),
+      reloadBarWrap: document.getElementById("reload-bar-wrap"),
+      reloadBarFill: document.getElementById("reload-bar-fill"),
+      waveNum: document.getElementById("wave-num"),
+      enemiesLeft: document.getElementById("enemies-left"),
+      scoreVal: document.getElementById("score-val"),
+      creditsVal: document.getElementById("credits-val"),
+      killsVal: document.getElementById("kills-val"),
+      fpsVal: document.getElementById("fps-val"),
+      crosshair: document.getElementById("crosshair"),
+      hitmarker: document.getElementById("hitmarker"),
+      scopeOverlay: document.getElementById("scope-overlay"),
+      scopeTag: document.getElementById("scope-tag"),
+      scopeDist: document.getElementById("scope-dist"),
+      scopeBreathLabel: document.getElementById("scope-breath-label"),
+      scopeBreathFill: document.getElementById("scope-breath-fill"),
+      damageArcWrap: document.getElementById("damage-arc-wrap"),
+      calliPopups: document.getElementById("calligraphy-popups"),
+      streakSeal: document.getElementById("streak-seal"),
+      invulnTag: document.getElementById("invuln-tag"),
+      slowmoTag: document.getElementById("slowmo-tag"),
+      bossWrap: document.getElementById("boss-bar-wrap"),
+      bossFill: document.getElementById("boss-bar-fill"),
+      bossName: document.getElementById("boss-name"),
+      bossWeakpoint: document.getElementById("boss-weakpoint"),
+      modeObjWrap: document.getElementById("mode-objective"),
+      modeObjLabel: document.getElementById("mode-obj-label"),
+      modeObjVal: document.getElementById("mode-obj-val"),
+      modeObjFill: document.getElementById("mode-obj-fill"),
+      weatherTag: document.getElementById("weather-tag"),
+      audioSubtitles: document.getElementById("audio-subtitles"),
+      banner: document.getElementById("wave-banner"),
+      killfeed: document.getElementById("killfeed"),
+      damagePopups: document.getElementById("damage-popups"),
+      radarCanvas: document.getElementById("radar-canvas"),
+      slots: {
+        rifle: document.getElementById("slot-1"),
+        railgun: document.getElementById("slot-2"),
+        shotgun: document.getElementById("slot-3"),
+        rocket: document.getElementById("slot-4"),
+        modao: document.getElementById("slot-5"),
+        crossbow: document.getElementById("slot-6"),
+      },
+      tutorialBox: document.getElementById("tutorial-box"),
+      tutorialText: document.getElementById("tutorial-text"),
+      tutorialStep: document.getElementById("tutorial-step"),
+    };
+
+    this.radarCtx = this.el.radarCanvas.getContext("2d");
+    this.hitTimer = 0;
+    this.bannerTimer = 0;
+    this.fpsAccum = 0;
+    this.fpsFrames = 0;
+    this.fpsDisplay = 60;
+    this.colorblindMode = false;
+    this.audioSubtitlesEnabled = false;
+    this._subtitleThrottle = new Map();
+
+    // 预分配 12 个复用伤害数字 DOM 池
+    this.dmgPool = [];
+    this.dmgCursor = 0;
+    for (let i = 0; i < 12; i++) {
+      const span = document.createElement("div");
+      span.className = "dmg-pop";
+      span.style.opacity = "0";
+      this.el.damagePopups.appendChild(span);
+      this.dmgPool.push({ el: span, life: 0, maxLife: 0.65, x: 0, y: 0 });
+    }
+
+    // 预分配 8 个复用书法击杀飞字池（斩 / 破 / 绝，零 GC！）
+    this.calliPool = [];
+    this.calliCursor = 0;
+    if (this.el.calliPopups) {
+      for (let i = 0; i < 8; i++) {
+        const el = document.createElement("div");
+        el.className = "calli-word";
+        el.style.opacity = "0";
+        this.el.calliPopups.appendChild(el);
+        this.calliPool.push({ el, life: 0, maxLife: 0.92, x: 0, y: 0, rot: 0 });
+      }
+    }
+    this.streakSealTimer = 0;
+
+    // 预分配 4 个毛笔枯笔飞白朱砂受击方向弧池（SVG 笔触代替生硬圆弧！）
+    this.dirArcs = [];
+    this.dirCursor = 0;
+    const brushArcSvg = `
+      <svg viewBox="0 0 200 200" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <path d="M 46 36 C 72 13, 128 13, 154 36 C 145 43, 134 33, 122 28 C 106 23, 94 23, 78 28 C 66 33, 56 42, 46 36 Z" fill="#c92820" opacity="0.95"/>
+        <path d="M 58 29 C 82 17, 118 17, 144 30" stroke="#7a120e" stroke-width="2.4" stroke-linecap="round" stroke-dasharray="16 5 28 4 12" opacity="0.82"/>
+        <circle cx="40" cy="40" r="2.6" fill="#c92820" opacity="0.78"/>
+        <circle cx="161" cy="40" r="2.0" fill="#c92820" opacity="0.70"/>
+      </svg>`;
+    if (this.el.damageArcWrap) {
+      for (let i = 0; i < 4; i++) {
+        const arc = document.createElement("div");
+        arc.className = "dmg-arc";
+        arc.innerHTML = brushArcSvg;
+        arc.style.opacity = "0";
+        this.el.damageArcWrap.appendChild(arc);
+        this.dirArcs.push({ el: arc, life: 0, maxLife: 0.92, srcPos: null });
+      }
+    }
+  }
+
+  setVisible(show) {
+    this.el.hud.classList.toggle("hidden", !show);
+  }
+
+  /** 无障碍色弱模式：切换罗盘与受击指示为高对比琥珀橙 + 钴蓝配色 */
+  setColorblindMode(enabled) {
+    this.colorblindMode = Boolean(enabled);
+  }
+
+  /** 开启/关闭无障碍音效方向字幕 */
+  setAudioSubtitles(enabled) {
+    this.audioSubtitlesEnabled = Boolean(enabled);
+    if (this.el.audioSubtitles) {
+      this.el.audioSubtitles.classList.toggle("hidden", !this.audioSubtitlesEnabled);
+      if (!this.audioSubtitlesEnabled) this.el.audioSubtitles.innerHTML = "";
+    }
+  }
+
+  /** 计算声源相对玩家朝向的八方位角并输出无障碍音效方向字幕（内置节流防刷屏） */
+  pushSubtitle(key, label, sourceWorldPos = null, player = null, urgent = false) {
+    if (!this.audioSubtitlesEnabled || !this.el.audioSubtitles) return;
+    const now = performance.now() * 0.001;
+    const last = this._subtitleThrottle.get(key) || 0;
+    if (now - last < (urgent ? 0.45 : 0.72)) return;
+    this._subtitleThrottle.set(key, now);
+
+    let dirTag = "全域";
+    if (sourceWorldPos && player) {
+      const dx = sourceWorldPos.x - player.pos.x;
+      const dz = sourceWorldPos.z - player.pos.z;
+      const cosY = Math.cos(player.yaw);
+      const sinY = Math.sin(player.yaw);
+      const rx = dx * cosY - dz * sinY;
+      const rz = dx * sinY + dz * cosY;
+      const deg = ((Math.atan2(rx, -rz) * 180) / Math.PI + 360) % 360;
+      const sectors = ["正前 ↑", "右前 ↗", "右侧 →", "右后 ↘", "后方 ↓", "左后 ↙", "左侧 ←", "左前 ↖"];
+      dirTag = sectors[Math.round(deg / 45) % 8];
+    }
+
+    const row = document.createElement("div");
+    row.className = `sub-item ${urgent ? "urgent" : ""}`;
+    row.innerHTML = `<span class="sub-dir">[${dirTag}]</span><span>${label}</span>`;
+    this.el.audioSubtitles.appendChild(row);
+    while (this.el.audioSubtitles.children.length > 3) {
+      this.el.audioSubtitles.removeChild(this.el.audioSubtitles.firstChild);
+    }
+    setTimeout(() => row.remove(), 2200);
+  }
+
+  /** 应用自定义准星样式 (cross/dot/circle/tactical) 与颜色 */
+  applyCrosshairSettings(style, color) {
+    const ch = this.el.crosshair;
+    if (!ch) return;
+    ch.dataset.style = style || "cross";
+    ch.style.setProperty("--ch-color", color || "#c92820");
+  }
+
+  /** 同步自定义快捷键标签到武器栏 */
+  syncKeyHints(keys) {
+    const pairs = [
+      ["rifle", keys.weapon1],
+      ["railgun", keys.weapon2],
+      ["shotgun", keys.weapon3],
+      ["rocket", keys.weapon4],
+      ["modao", keys.weapon5],
+      ["crossbow", keys.weapon6],
+    ];
+    for (const [id, code] of pairs) {
+      const slot = this.el.slots[id];
+      const kbd = slot?.querySelector("kbd");
+      if (kbd) kbd.textContent = formatKeyCode(code);
+    }
+  }
+
+  /** 触发受击方向指示弧 (记录攻击者世界坐标，每帧随玩家视角实时旋转指向!) */
+  triggerDamageIndicator(sourceWorldPos) {
+    if (!sourceWorldPos || !this.dirArcs.length) return;
+    const slot = this.dirArcs[this.dirCursor % this.dirArcs.length];
+    this.dirCursor++;
+    slot.srcPos = sourceWorldPos.clone();
+    slot.life = slot.maxLife;
+    slot.el.style.opacity = "1";
+  }
+
+  triggerHitmarker(isCrit = false, killed = false) {
+    this.hitTimer = killed ? 0.25 : 0.14;
+    this.el.hitmarker.classList.remove("hidden", "crit", "kill");
+    if (isCrit) this.el.hitmarker.classList.add("crit");
+    if (killed) this.el.hitmarker.classList.add("kill");
+  }
+
+  showBanner(title, subtitle = "", isBoss = false) {
+    this.el.banner.innerHTML = `<div class="banner-title ${isBoss ? "boss" : ""}">${title}</div><div class="banner-sub">${subtitle}</div>`;
+    this.el.banner.classList.remove("hidden");
+    this.bannerTimer = 3.0;
+  }
+
+  clearBanner() {
+    this.bannerTimer = 0;
+    this.el.banner?.classList.add("hidden");
+  }
+
+  pushFeed(text, color = "#c92820") {
+    const item = document.createElement("div");
+    item.className = "feed-item";
+    item.style.borderLeftColor = color;
+    item.textContent = text;
+    this.el.killfeed.appendChild(item);
+    while (this.el.killfeed.children.length > 5) {
+      this.el.killfeed.removeChild(this.el.killfeed.firstChild);
+    }
+    setTimeout(() => item.remove(), 3400);
+  }
+
+  spawnDamageNumber(worldPos, camera, damage, isCrit) {
+    const proj = worldPos.clone().project(camera);
+    if (proj.z > 1) return;
+    const x = (proj.x * 0.5 + 0.5) * window.innerWidth + (Math.random() - 0.5) * 26;
+    const y = (-proj.y * 0.5 + 0.5) * window.innerHeight - 12;
+    const slot = this.dmgPool[this.dmgCursor % this.dmgPool.length];
+    this.dmgCursor++;
+    slot.x = x;
+    slot.y = y;
+    slot.life = slot.maxLife;
+    slot.el.textContent = isCrit ? `${damage}!` : `${damage}`;
+    slot.el.className = isCrit ? "dmg-pop crit" : "dmg-pop";
+    slot.el.style.transform = `translate3d(${x}px, ${y}px, 0)`;
+    slot.el.style.opacity = "1";
+  }
+
+  /** 击杀瞬间在神兽投影位置弹出书法毛笔大字：斩 / 破 / 绝 */
+  spawnCalligraphyWord(worldPos, camera, char = "斩", variant = "zhan") {
+    if (!this.calliPool.length) return;
+    const proj = worldPos.clone().project(camera);
+    if (proj.z > 1) return;
+    const x = Math.max(80, Math.min(window.innerWidth - 120, (proj.x * 0.5 + 0.5) * window.innerWidth - 28));
+    const y = Math.max(90, Math.min(window.innerHeight - 140, (-proj.y * 0.5 + 0.5) * window.innerHeight - 36));
+    const slot = this.calliPool[this.calliCursor % this.calliPool.length];
+    this.calliCursor++;
+    slot.x = x;
+    slot.y = y;
+    slot.rot = (Math.random() - 0.5) * 14;
+    slot.life = slot.maxLife;
+    slot.el.textContent = char;
+    slot.el.className = variant === "jue" ? "calli-word jue" : variant === "po" ? "calli-word po" : "calli-word";
+    slot.el.style.transform = `translate3d(${x}px, ${y}px, 0) scale(1.42) rotate(${slot.rot}deg)`;
+    slot.el.style.opacity = "1";
+  }
+
+  /** 连斩 >= 2 叠加正红朱砂篆印（双斩 / 三绝 / 四破 / 五连神锋 / 无双） */
+  showStreakSeal(streak) {
+    if (!this.el.streakSeal || streak < 2) return;
+    const labels = { 2: "双斩", 3: "三绝", 4: "四破", 5: "五连神锋" };
+    const text = labels[streak] || `无双 · ${streak}连`;
+    this.el.streakSeal.textContent = text;
+    this.el.streakSeal.classList.remove("hidden");
+    // 重新触发盖印动画
+    this.el.streakSeal.style.animation = "none";
+    void this.el.streakSeal.offsetWidth;
+    this.el.streakSeal.style.animation = "";
+    this.streakSealTimer = 2.2;
+  }
+
+  setTutorial(stepLabel, text, visible) {
+    if (!this.el.tutorialBox) return;
+    this.el.tutorialBox.classList.toggle("hidden", !visible);
+    if (visible) {
+      if (this.el.tutorialStep) this.el.tutorialStep.textContent = stepLabel;
+      if (this.el.tutorialText) this.el.tutorialText.innerHTML = text;
+    }
+  }
+
+  update(dt, realDt, player, weapons, enemies, stats, scopeBlend, slowMoBlend = 0, scopeRangeInfo = null, extra = null) {
+    this.fpsAccum += realDt;
+    this.fpsFrames++;
+    if (this.fpsAccum >= 0.4) {
+      this.fpsDisplay = Math.round(this.fpsFrames / this.fpsAccum);
+      this.el.fpsVal.textContent = `${this.fpsDisplay} FPS`;
+      this.fpsAccum = 0;
+      this.fpsFrames = 0;
+    }
+
+    // 生命、护盾与开局 3 秒护体罡气无敌提示
+    this.el.hpBar.style.width = `${Math.max(0, (player.health / player.maxHealth) * 100)}%`;
+    this.el.hpText.textContent = `${Math.ceil(player.health)}/${player.maxHealth}`;
+    this.el.shieldBar.style.width = `${Math.max(0, (player.shield / player.maxShield) * 100)}%`;
+    this.el.shieldText.textContent = `${Math.ceil(player.shield)}/${player.maxShield}`;
+    if (this.el.invulnTag) {
+      const inv = player.spawnInvulnTimer > 0.02;
+      const chill = !inv && (player.chillTimer || 0) > 0.02;
+      this.el.invulnTag.classList.toggle("hidden", !inv && !chill);
+      this.el.invulnTag.classList.toggle("chill", chill);
+      if (inv) {
+        this.el.invulnTag.textContent = `护体罡气无敌 · ${player.spawnInvulnTimer.toFixed(1)}s`;
+      } else if (chill) {
+        this.el.invulnTag.textContent = `玄武寒霜迟缓 ${player.chillTimer.toFixed(1)}s · 按 E 瞬步破冰`;
+      }
+    }
+
+    // 墨影瞬步（E 冷却）与墨韵绝技（Q 泼墨江山气槽）实时显示
+    if (this.el.dashBar && this.el.dashText) {
+      const cd = player.dashCooldown || 0;
+      const maxCd = player.dashMaxCooldown || 2.8;
+      const readyPct = cd <= 0.01 ? 100 : Math.round((1 - cd / maxCd) * 100);
+      this.el.dashBar.style.width = `${readyPct}%`;
+      this.el.dashText.textContent = cd <= 0.01 ? "E 瞬步就绪" : `瞬步 ${cd.toFixed(1)}s`;
+    }
+    if (this.el.qiBar && this.el.qiText) {
+      const pct = Math.min(100, Math.round(((player.qi || 0) / (player.maxQi || 100)) * 100));
+      this.el.qiBar.style.width = `${pct}%`;
+      const ready = pct >= 100;
+      this.el.qiText.textContent = ready ? "Q 泼墨江山!" : `墨韵 ${pct}%`;
+      this.el.qiWrap?.classList.toggle("ready", ready);
+    }
+    const cfg = weapons.config;
+    const st = weapons.state;
+    const maxMag = weapons.getMagSize();
+    this.el.weaponName.textContent = cfg.name;
+    if (cfg.isMelee) {
+      this.el.ammoCur.textContent = "∞";
+      this.el.ammoCur.classList.remove("low");
+      this.el.ammoRes.textContent = weapons.isGuarding() ? "横刀格挡弹反中" : "左斩 · 右挡弹反";
+    } else {
+      this.el.ammoCur.textContent = st.ammo;
+      this.el.ammoCur.classList.toggle("low", st.ammo <= Math.ceil(maxMag * 0.25));
+      this.el.ammoRes.textContent = `/ ${st.reserve}`;
+    }
+
+    for (const [id, el] of Object.entries(this.el.slots)) {
+      if (el) el.classList.toggle("active", weapons.currentId === id);
+    }
+
+    // 换弹条
+    this.el.reloadBarWrap.classList.toggle("hidden", !weapons.reloading);
+    if (weapons.reloading) {
+      this.el.reloadBarFill.style.width = `${Math.min(100, weapons.reloadProgress * 100)}%`;
+    }
+
+    // 波次 / 剩余敌数 / 分数 / 信用点
+    const leftCount = enemies.enemies.length + enemies.pendingSpawns.length;
+    this.el.waveNum.textContent = `第 ${Math.max(1, enemies.wave)} 波`;
+    this.el.enemiesLeft.textContent = `${leftCount}`;
+    this.el.scoreVal.textContent = stats.score.toLocaleString();
+    if (this.el.creditsVal) this.el.creditsVal.textContent = `${stats.credits} CR`;
+    this.el.killsVal.textContent = stats.kills;
+
+    // 动态准星扩散 + 狙击/火箭筒光学镜
+    const gap = Math.round(7 + weapons.currentSpread * 380);
+    this.el.crosshair.style.setProperty("--gap", `${gap}px`);
+    this.el.crosshair.style.opacity = weapons.adsBlend > 0.65 ? "0.14" : "0.94";
+    this.el.scopeOverlay.style.opacity = scopeBlend > 0.12 ? `${Math.min(1, (scopeBlend - 0.12) * 1.4)}` : "0";
+    if (this.el.scopeTag && scopeBlend > 0.12) {
+      this.el.scopeTag.textContent =
+        cfg.type === "rocket" ? "惊雷测距镜 · 弹头待发" : "破云墨镜 2.7× · 锁敌";
+      if (this.el.scopeDist && scopeRangeInfo) {
+        const dStr = scopeRangeInfo.dist < 155 ? `${scopeRangeInfo.dist.toFixed(1)} 米` : "远景";
+        if (scopeRangeInfo.targetName) {
+          this.el.scopeDist.textContent = `${dStr} · ${scopeRangeInfo.isCritAim ? "破心锁敌" : scopeRangeInfo.targetName}`;
+          this.el.scopeDist.classList.add("locked");
+        } else {
+          this.el.scopeDist.textContent = `测距 ${dStr}`;
+          this.el.scopeDist.classList.remove("locked");
+        }
+      }
+      if (this.el.scopeBreathFill) {
+        this.el.scopeBreathFill.style.width = `${Math.round(player.breathStamina * 100)}%`;
+      }
+      if (this.el.scopeBreathLabel) {
+        this.el.scopeBreathLabel.textContent = player.isHoldingBreath
+          ? "屏息凝神 · 稳镜中"
+          : player.breathExhausted
+            ? "调息回气中..."
+            : "按住 SHIFT 屏息稳镜";
+        this.el.scopeBreathLabel.classList.toggle("holding", player.isHoldingBreath);
+      }
+    }
+
+    // 慢动作指示徽章
+    if (this.el.slowmoTag) {
+      this.el.slowmoTag.classList.toggle("hidden", slowMoBlend < 0.15);
+    }
+
+    // 受击方向指示弧更新 (根据玩家 yaw 实时换算相对方位角!)
+    for (const arc of this.dirArcs) {
+      if (arc.life > 0 && arc.srcPos) {
+        arc.life -= realDt;
+        if (arc.life <= 0) {
+          arc.el.style.opacity = "0";
+        } else {
+          const dx = arc.srcPos.x - player.pos.x;
+          const dz = arc.srcPos.z - player.pos.z;
+          // 将世界向量转换到玩家前方 (-Z) / 右方 (+X) 坐标系
+          const cosY = Math.cos(player.yaw);
+          const sinY = Math.sin(player.yaw);
+          const rx = dx * cosY - dz * sinY;
+          const rz = dx * sinY + dz * cosY;
+          const angleDeg = (Math.atan2(rx, -rz) * 180) / Math.PI;
+          arc.el.style.transform = `translate(-50%, -50%) rotate(${angleDeg}deg)`;
+          arc.el.style.opacity = `${Math.min(1, (arc.life / arc.maxLife) * 1.25)}`;
+        }
+      }
+    }
+
+    if (this.hitTimer > 0) {
+      this.hitTimer -= realDt;
+      if (this.hitTimer <= 0) this.el.hitmarker.classList.add("hidden");
+    }
+
+    if (this.bannerTimer > 0) {
+      this.bannerTimer -= realDt;
+      if (this.bannerTimer <= 0) this.el.banner.classList.add("hidden");
+    }
+
+    const boss = enemies.getActiveBoss();
+    if (boss) {
+      this.el.bossWrap.classList.remove("hidden");
+      this.el.bossWrap.classList.toggle("xuanwu-boss", Boolean(boss.spec.isXuanwu));
+      const info = enemies.getBossPhaseInfo ? enemies.getBossPhaseInfo(boss) : null;
+      this.el.bossName.textContent = info ? info.title : boss.spec.name;
+      if (this.el.bossWeakpoint) {
+        this.el.bossWeakpoint.textContent = info ? info.weakHint : "瞄准胸前火灵宝珠";
+      }
+      this.el.bossFill.style.width = `${Math.max(0, (boss.hp / boss.maxHp) * 100)}%`;
+    } else {
+      this.el.bossWrap.classList.add("hidden");
+      this.el.bossWrap.classList.remove("xuanwu-boss");
+    }
+
+    // 关卡目标模式条（守护香炉 / 限时破阵 / 狙击试炼）与当前天时标签
+    const modeObj = extra?.modeObjective || null;
+    if (this.el.bossWrap) {
+      this.el.bossWrap.classList.toggle("below-objective", Boolean(modeObj));
+    }
+    if (this.el.modeObjWrap) {
+      this.el.modeObjWrap.classList.toggle("hidden", !modeObj);
+      if (modeObj) {
+        if (this.el.modeObjLabel) this.el.modeObjLabel.textContent = modeObj.label;
+        if (this.el.modeObjVal) this.el.modeObjVal.textContent = modeObj.value;
+        if (this.el.modeObjFill) this.el.modeObjFill.style.width = `${Math.round(modeObj.ratio * 100)}%`;
+        this.el.modeObjWrap.classList.toggle("urgent", Boolean(modeObj.urgent));
+      }
+    }
+    if (this.el.weatherTag && extra?.weatherLabel) {
+      this.el.weatherTag.textContent = extra.weatherLabel;
+    }
+
+    for (const slot of this.dmgPool) {
+      if (slot.life > 0) {
+        slot.life -= realDt;
+        if (slot.life <= 0) {
+          slot.el.style.opacity = "0";
+        } else {
+          const p = 1 - slot.life / slot.maxLife;
+          slot.el.style.transform = `translate3d(${slot.x}px, ${slot.y - p * 44}px, 0)`;
+          slot.el.style.opacity = `${1 - p}`;
+        }
+      }
+    }
+
+    // 书法飞字动画（先弹冲收稳，再轻盈上浮淡出）
+    for (const slot of this.calliPool) {
+      if (slot.life > 0) {
+        slot.life -= realDt;
+        if (slot.life <= 0) {
+          slot.el.style.opacity = "0";
+        } else {
+          const p = 1 - slot.life / slot.maxLife;
+          const sc = p < 0.16 ? 1.45 - (p / 0.16) * 0.45 : 1.0 + (p - 0.16) * 0.12;
+          const op = p < 0.55 ? 1.0 : Math.max(0, 1.0 - (p - 0.55) / 0.45);
+          slot.el.style.transform = `translate3d(${slot.x}px, ${slot.y - p * 56}px, 0) scale(${sc.toFixed(2)}) rotate(${slot.rot}deg)`;
+          slot.el.style.opacity = `${op.toFixed(2)}`;
+        }
+      }
+    }
+
+    if (this.streakSealTimer > 0) {
+      this.streakSealTimer -= realDt;
+      if (this.streakSealTimer <= 0 && this.el.streakSeal) {
+        this.el.streakSeal.classList.add("hidden");
+      }
+    }
+
+    this._drawRadar(player, enemies, extra?.censerPos || null, extra?.jarPositions || null);
+  }
+
+  _drawRadar(player, enemies, censerPos = null, jarPositions = null) {
+    const ctx = this.radarCtx;
+    const w = this.el.radarCanvas.width;
+    const h = this.el.radarCanvas.height;
+    const cx = w * 0.5;
+    const cy = h * 0.5;
+    const rad = cx - 4;
+    const range = 40.0;
+
+    ctx.clearRect(0, 0, w, h);
+    ctx.save();
+    // 宣纸墨盘罗盘底盘（温润古纸晕染 + 焦墨外圈 + 泥金内环 + 子午卯酉四向宋篆！）
+    const bgGrad = ctx.createRadialGradient(cx, cy, 8, cx, cy, rad);
+    bgGrad.addColorStop(0, "rgba(250, 245, 232, 0.93)");
+    bgGrad.addColorStop(0.76, "rgba(239, 230, 211, 0.90)");
+    bgGrad.addColorStop(1, "rgba(218, 206, 184, 0.92)");
+    ctx.beginPath();
+    ctx.arc(cx, cy, rad, 0, Math.PI * 2);
+    ctx.fillStyle = bgGrad;
+    ctx.fill();
+    ctx.strokeStyle = "rgba(22, 27, 34, 0.90)";
+    ctx.lineWidth = 2.4;
+    ctx.stroke();
+
+    // 内缩泥金细环 + 八卦刻度短线
+    ctx.beginPath();
+    ctx.arc(cx, cy, rad - 3.8, 0, Math.PI * 2);
+    ctx.strokeStyle = "rgba(184, 130, 40, 0.68)";
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+    ctx.clip();
+
+    // 淡墨同心测距环与十字罗盘线
+    ctx.strokeStyle = "rgba(28, 34, 42, 0.19)";
+    ctx.lineWidth = 1;
+    for (const f of [0.34, 0.66]) {
+      ctx.beginPath();
+      ctx.arc(cx, cy, rad * f, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    ctx.beginPath();
+    ctx.moveTo(cx, 12);
+    ctx.lineTo(cx, h - 12);
+    ctx.moveTo(12, cy);
+    ctx.lineTo(w - 12, cy);
+    ctx.stroke();
+
+    // 随玩家朝向旋转的宋式四向地支方位铭（子北/午南/卯东/酉西）
+    const cardinals = [
+      { label: "子", wx: 0, wz: -1, col: "#b8241c" },
+      { label: "午", wx: 0, wz: 1, col: "#3d4650" },
+      { label: "卯", wx: 1, wz: 0, col: "#3d4650" },
+      { label: "酉", wx: -1, wz: 0, col: "#3d4650" },
+    ];
+    const cosC = Math.cos(player.yaw);
+    const sinC = Math.sin(player.yaw);
+    ctx.font = "900 10px STKaiti, KaiTi, Songti SC, serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    for (const cd of cardinals) {
+      const rx = cd.wx * cosC - cd.wz * sinC;
+      const rz = cd.wx * sinC + cd.wz * cosC;
+      ctx.fillStyle = cd.col;
+      ctx.fillText(cd.label, cx + rx * (rad - 11.5), cy + rz * (rad - 11.5));
+    }
+
+    // 前方视野石青淡墨扇面
+    ctx.beginPath();
+    ctx.moveTo(cx, cy);
+    ctx.arc(cx, cy, rad, -Math.PI * 0.72, -Math.PI * 0.28);
+    ctx.closePath();
+    ctx.fillStyle = "rgba(29, 127, 132, 0.16)";
+    ctx.fill();
+
+    const cosY = Math.cos(player.yaw);
+    const sinY = Math.sin(player.yaw);
+
+    // 守护香炉模式：金色菱形香炉信标
+    if (censerPos) {
+      const dx = censerPos.x - player.pos.x;
+      const dz = censerPos.z - player.pos.z;
+      const rx = dx * cosY - dz * sinY;
+      const rz = dx * sinY + dz * cosY;
+      const dist = Math.hypot(rx, rz);
+      const clamped = Math.min(dist, range - 2);
+      const scale = dist > 0.01 ? clamped / dist : 0;
+      const px = cx + ((rx * scale) / range) * rad;
+      const py = cy + ((rz * scale) / range) * rad;
+      ctx.save();
+      ctx.translate(px, py);
+      ctx.rotate(Math.PI / 4);
+      ctx.fillStyle = "#e2b24e";
+      ctx.fillRect(-5, -5, 10, 10);
+      ctx.strokeStyle = "#161b22";
+      ctx.lineWidth = 1.4;
+      ctx.strokeRect(-5, -5, 10, 10);
+      ctx.restore();
+    }
+
+    // 庭院朱砂火药坛（橙红三角警示标）
+    if (jarPositions && jarPositions.length) {
+      for (const jp of jarPositions) {
+        const dx = jp.x - player.pos.x;
+        const dz = jp.z - player.pos.z;
+        const rx = dx * cosY - dz * sinY;
+        const rz = dx * sinY + dz * cosY;
+        const px = cx + (rx / range) * rad;
+        const py = cy + (rz / range) * rad;
+        ctx.fillStyle = this.colorblindMode ? "#f5a623" : "#e05a1e";
+        ctx.beginPath();
+        ctx.moveTo(px, py - 4.2);
+        ctx.lineTo(px - 3.6, py + 3.2);
+        ctx.lineTo(px + 3.6, py + 3.2);
+        ctx.closePath();
+        ctx.fill();
+        ctx.strokeStyle = "#14181e";
+        ctx.lineWidth = 0.8;
+        ctx.stroke();
+      }
+    }
+
+    // 补给方印 (石绿/石青)
+    for (const pk of enemies.pickups) {
+      const dx = pk.mesh.position.x - player.pos.x;
+      const dz = pk.mesh.position.z - player.pos.z;
+      const rx = dx * cosY - dz * sinY;
+      const rz = dx * sinY + dz * cosY;
+      const px = cx + (rx / range) * rad;
+      const py = cy + (rz / range) * rad;
+      ctx.fillStyle = pk.kind === "medkit" ? "#268c52" : "#1d7a82";
+      ctx.fillRect(px - 3, py - 3, 6, 6);
+      ctx.strokeStyle = "#14181e";
+      ctx.lineWidth = 0.8;
+      ctx.strokeRect(px - 3, py - 3, 6, 6);
+    }
+
+    // 敌军朱砂/矿彩墨点
+    for (const e of enemies.enemies) {
+      if (!e.alive) continue;
+      const dx = e.group.position.x - player.pos.x;
+      const dz = e.group.position.z - player.pos.z;
+      const rx = dx * cosY - dz * sinY;
+      const rz = dx * sinY + dz * cosY;
+      const dist = Math.hypot(rx, rz);
+      const clamped = Math.min(dist, range - 1.5);
+      const scale = dist > 0.01 ? clamped / dist : 0;
+      const px = cx + ((rx * scale) / range) * rad;
+      const py = cy + ((rz * scale) / range) * rad;
+
+      ctx.beginPath();
+      const dotR = e.spec.isBoss ? 5.4 : e.spec.isSniper ? 4.2 : e.spec.isCrawler ? 3.4 : e.typeId === "mech" ? 4.0 : 3.0;
+      ctx.arc(px, py, dotR, 0, Math.PI * 2);
+      if (this.colorblindMode) {
+        // 色弱高对比调色盘（琥珀橙 / 亮黄 / 钴蓝 / 深紫，彻底规避红绿混淆）
+        ctx.fillStyle = e.spec.isBoss
+          ? "#ff6a00"
+          : e.spec.isCrawler
+            ? "#0099e6"
+            : e.spec.isSniper
+              ? "#7a3ff2"
+              : e.typeId === "mech"
+                ? "#f5a623"
+                : "#ff8811";
+      } else {
+        ctx.fillStyle = e.spec.isBoss
+          ? "#9e1424"
+          : e.spec.isCrawler
+            ? "#268c48"
+            : e.spec.isSniper
+              ? "#6e2b7a"
+              : e.typeId === "mech"
+                ? "#c85818"
+                : "#c92620";
+      }
+      ctx.fill();
+      ctx.strokeStyle = e.spec.isBoss ? "#d8a034" : "#14181e";
+      ctx.lineWidth = e.spec.isBoss ? 1.6 : 0.9;
+      ctx.stroke();
+    }
+
+    // 玩家焦墨中心指针
+    ctx.fillStyle = "#14181f";
+    ctx.beginPath();
+    ctx.moveTo(cx, cy - 6);
+    ctx.lineTo(cx - 4.5, cy + 4.5);
+    ctx.lineTo(cx, cy + 2);
+    ctx.lineTo(cx + 4.5, cy + 4.5);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+}

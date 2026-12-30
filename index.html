@@ -1,0 +1,558 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>墨影先锋 | VANGUARD ZERO · 水墨丹青 3D 射击</title>
+  <meta name="description" content="墨影先锋（VANGUARD ZERO）—— 宋风青绿水墨丹青 3D 第一人称射击网页游戏。Blender 5.3 精铸六大国风兵器与六尊机关神兽、实时焦墨勾线、四象灵符肉鸽、双三阶段神兽首领与五声国风配乐，打开浏览器即刻畅玩！" />
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="墨影先锋 | VANGUARD ZERO · 水墨丹青 3D 射击" />
+  <meta property="og:description" content="宋风青绿水墨 × Blender 5.3 × Three.js WebGL2 实时焦墨勾线 3D 射击游戏，打开浏览器即刻挥毫入阵！" />
+  <meta property="og:image" content="./assets/renders/showcase_arena.webp" />
+  <meta name="theme-color" content="#161b22" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect x='4' y='4' width='56' height='56' rx='10' fill='%23c22820' stroke='%238a1812' stroke-width='4'/%3E%3Crect x='10' y='10' width='44' height='44' rx='5' fill='none' stroke='%23faf2e4' stroke-opacity='0.5' stroke-width='2'/%3E%3Ctext x='32' y='44' text-anchor='middle' font-family='STKaiti,KaiTi,serif' font-size='34' font-weight='900' fill='%23faf2e4'%3E%E5%A2%A8%3C/text%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="./style.css" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "./vendor/three/build/three.module.js",
+        "three/addons/": "./vendor/three/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <canvas id="game-canvas"></canvas>
+
+  <!-- 1. 加载画卷 -->
+  <div id="loading-screen" class="overlay-screen">
+    <div class="glass-card loading-card">
+      <div class="brand-badge">水墨丹青 · BLENDER 5.3 × 山水 HDRI × 实时焦墨勾线</div>
+      <div class="title-seal-row center">
+        <h1>墨影先锋</h1>
+        <span class="seal-stamp">墨影</span>
+      </div>
+      <div class="loading-sub">VANGUARD ZERO · 水墨典藏版</div>
+      <div class="loading-bar"><div id="loading-bar-fill"></div></div>
+      <div id="loading-status" class="loading-status">正在研磨松烟与渲染管线...</div>
+    </div>
+  </div>
+
+  <!-- 2. 主菜单（三境山水地图 + 三档难度 + 存档继续 + 兵器谱/设置/风云榜） -->
+  <div id="menu-screen" class="overlay-screen hidden">
+    <div class="menu-layout">
+      <div class="menu-hero glass-card">
+        <div>
+          <div class="brand-badge">宋风青绿水墨 · 焦墨勾线 · 六大国风兵器 · 六尊机关神兽 · 四象灵符 · 三境山水</div>
+          <div class="title-seal-row">
+            <h1 class="hero-title">墨影先锋</h1>
+            <span class="seal-stamp large">墨影</span>
+            <span class="hero-en">VANGUARD ZERO</span>
+          </div>
+          <p class="hero-sub">实时法线焦墨勾线 · 折臂硬直 / 残墨慢动作 / 波间工坊淬炼 / 五声国风音效</p>
+
+          <div class="section-label">择一境山水入阵</div>
+          <div id="map-selector" class="map-grid"></div>
+
+          <div class="section-label">择一局阵法模式</div>
+          <div id="mode-selector" class="mode-grid"></div>
+
+          <div class="section-label">择一阵锋芒难度</div>
+          <div id="diff-selector" class="diff-grid"></div>
+        </div>
+
+        <div class="menu-footer">
+          <div class="menu-actions">
+            <button id="btn-play" class="btn-primary">挥毫入阵 · 开始新战局</button>
+            <button id="btn-continue" class="btn-accent hidden">续写残卷 · 继续上次进度</button>
+            <div class="menu-sub-actions four-col">
+              <button id="btn-armory" class="btn-secondary">兵器谱与水墨画廊</button>
+              <button id="btn-open-achievements" class="btn-secondary">成就与丹青涂装 (0/38)</button>
+              <button id="btn-open-settings" class="btn-secondary">笔墨画质 / 天时 / 按键</button>
+              <button id="btn-open-leaderboard" class="btn-secondary">战绩风云榜</button>
+            </div>
+          </div>
+          <div class="best-strip">
+            <span>最高战绩：<strong id="best-score-val" class="accent">0</strong></span>
+            <span class="muted">左键击发/挥砍 · 右键开镜/陌刀格挡 · E 墨影瞬步 · Q 泼墨绝技 · 1~6 切六兵</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 3. 波间工坊淬炼商店 -->
+  <div id="shop-screen" class="overlay-screen hidden">
+    <div class="glass-card shop-shell">
+      <div class="shop-header">
+        <div>
+          <span class="brand-badge">波间工坊淬炼 · ARMORY FORGE</span>
+          <h2 id="shop-wave-title">第 1 波已清空</h2>
+        </div>
+        <div class="shop-credits-box">
+          <span>可用战功信用点</span>
+          <strong id="shop-credits">0 CR</strong>
+        </div>
+      </div>
+      <div id="shop-blessings-wrap" class="shop-blessings-wrap">
+        <div class="blessing-bar-head">
+          <span class="blessing-badge">四象丹青灵符 · 肉鸽赐福</span>
+          <span id="shop-blessing-hint" class="muted">清波赐福 · 免费择一灵符入身（可跨波叠加）</span>
+        </div>
+        <div id="shop-blessing-grid" class="blessing-grid"></div>
+      </div>
+      <div id="shop-grid" class="shop-grid"></div>
+      <div class="shop-footer">
+        <span class="muted">提示：战局残卷已自动存录，随时可自卷首续战当前波次。</span>
+        <button id="btn-next-wave" class="btn-primary">部署下一波战斗</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 4. 画质预设、准星与按键设置 -->
+  <div id="settings-screen" class="overlay-screen hidden">
+    <div class="glass-card settings-shell">
+      <div class="armory-header">
+        <div>
+          <span class="brand-badge">笔墨调校 · SYSTEM & CONTROLS</span>
+          <h2>水墨画质 · 准星丹青 · 按键定制</h2>
+        </div>
+        <div class="armory-toolbar">
+          <button id="btn-replay-tutorial" class="btn-chip">重置演武引导</button>
+          <button id="btn-reset-keys" class="btn-chip">恢复默认按键</button>
+          <button id="btn-close-settings" class="btn-primary small">落印保存</button>
+        </div>
+      </div>
+      <div class="settings-columns">
+        <div class="settings-col">
+          <h3>水墨渲染与性能分档</h3>
+          <div id="gpu-tier-badge" class="gpu-tier-badge">显卡探测中...</div>
+          <div class="setting-row">
+            <label for="render-preset">水墨画风预设</label>
+            <select id="render-preset">
+              <option value="shuimo">丹青重彩 (青绿山水 · 焦墨勾线 · 浓丽朱砂泥金)</option>
+              <option value="qinglv">千里江山 (极彩石青石绿 · 金碧重彩)</option>
+              <option value="yeimo">夜墨流金 (深邃花青墨夜 · 炽烈朱砂鎏金)</option>
+              <option value="performance">素墨极速 (关闭抗锯齿与阴影 · 极限帧率)</option>
+            </select>
+          </div>
+          <div class="setting-row">
+            <label for="outline-scale">勾线缓冲分辨率（越低帧率越高）</label>
+            <select id="outline-scale">
+              <option value="0.5">0.5× 极速柔墨（低配 / 核显推荐）</option>
+              <option value="0.75">0.75× 均衡手绘（默认推荐）</option>
+              <option value="1">1.0× 原生锐利精描（独显高配）</option>
+            </select>
+          </div>
+          <div class="setting-row">
+            <label>焦墨勾线粗细 <span id="val-outline">0.84</span></label>
+            <input id="slider-outline" type="range" min="0" max="1.4" step="0.02" value="0.84" />
+          </div>
+          <div class="setting-row">
+            <label>宣纸纤维纹理强度 <span id="val-paper">0.085</span></label>
+            <input id="slider-paper" type="range" min="0" max="0.25" step="0.005" value="0.085" />
+          </div>
+          <div class="setting-row">
+            <label>丹青色彩饱和度 <span id="val-vibrance">1.44</span></label>
+            <input id="slider-vibrance" type="range" min="0.7" max="2.0" step="0.02" value="1.44" />
+          </div>
+          <div class="setting-row">
+            <label>矿彩晕光强度 <span id="val-bloom">0.22</span></label>
+            <input id="slider-bloom" type="range" min="0" max="0.9" step="0.02" value="0.22" />
+          </div>
+          <div class="setting-row">
+            <label>宣纸明暗曝光 <span id="val-exposure">1.08</span></label>
+            <input id="slider-exposure" type="range" min="0.7" max="1.6" step="0.02" value="1.08" />
+          </div>
+          <div class="setting-row">
+            <label>鼠标灵敏度 <span id="val-sens">2.1</span></label>
+            <input id="slider-sens" type="range" min="0.6" max="5.0" step="0.1" value="2.1" />
+          </div>
+          <div class="setting-row">
+            <label>五声空间音量 <span id="val-vol">70%</span></label>
+            <input id="slider-vol" type="range" min="0" max="1" step="0.05" value="0.7" />
+          </div>
+          <div class="setting-row">
+            <label for="weather-select">山水天时氛围</label>
+            <select id="weather-select">
+              <option value="auto">随境流转（随机细雨 / 落花 / 飞雪 / 晴岚）</option>
+              <option value="clear">晴岚晓雾（万里清辉）</option>
+              <option value="rain">江南烟雨（细雨丝缕 + 地面水墨倒影）</option>
+              <option value="petals">桃源落花（轻瓣随风飘舞）</option>
+              <option value="snow">孤峰飞雪（漫天银雪纷扬）</option>
+            </select>
+          </div>
+          <div class="setting-row inline-check">
+            <label for="toggle-music">开启五声音阶动态国风配乐（古琴/洞箫/战鼓）</label>
+            <input id="toggle-music" type="checkbox" checked />
+          </div>
+          <div class="setting-row inline-check">
+            <label for="toggle-slowmo">开启破心/连斩/首领残墨慢动作</label>
+            <input id="toggle-slowmo" type="checkbox" checked />
+          </div>
+
+          <h3 style="margin-top: 14px;">准星形制与丹青点色</h3>
+          <div class="crosshair-config-box">
+            <div class="crosshair-controls">
+              <div class="setting-row">
+                <label for="crosshair-style">准星样式</label>
+                <select id="crosshair-style">
+                  <option value="cross">雅正十字锋</option>
+                  <option value="dot">极简朱砂点</option>
+                  <option value="circle">碎玉圆环准星</option>
+                  <option value="tactical">星盘双环十字</option>
+                </select>
+              </div>
+              <div class="setting-row">
+                <label for="crosshair-color">准星主色</label>
+                <input id="crosshair-color" type="color" value="#c92820" />
+              </div>
+            </div>
+            <div class="crosshair-preview-stage">
+              <div id="crosshair-preview" class="crosshair static-preview" data-style="cross">
+                <span class="ch top"></span>
+                <span class="ch right"></span>
+                <span class="ch bottom"></span>
+                <span class="ch left"></span>
+                <span class="ch-ring"></span>
+                <span class="ch-dot"></span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="settings-col">
+          <h3>无障碍体验（Accessibility）</h3>
+          <div class="setting-row inline-check">
+            <label for="toggle-colorblind">色弱友好模式（朱砂红 → 高对比琥珀橙与钴蓝）</label>
+            <input id="toggle-colorblind" type="checkbox" />
+          </div>
+          <div class="setting-row inline-check">
+            <label for="toggle-subtitles">音效方向字幕（实时文字提示枪声/狙击/蛊蛛/首领方位）</label>
+            <input id="toggle-subtitles" type="checkbox" />
+          </div>
+          <div class="setting-row inline-check">
+            <label for="toggle-no-shake">关闭屏幕晃动与步态起伏（减轻 3D 眩晕）</label>
+            <input id="toggle-no-shake" type="checkbox" />
+          </div>
+
+          <h3 style="margin-top: 12px;">存档备份与迁移（JSON）</h3>
+          <div class="save-io-row">
+            <button id="btn-export-save" class="btn-secondary">导出设置/成就/皮肤 JSON</button>
+            <button id="btn-import-save" class="btn-secondary">导入 JSON 存档恢复</button>
+            <input id="input-import-save" type="file" accept=".json,application/json" class="hidden" />
+          </div>
+          <div id="save-io-status" class="save-io-status">可随时备份全部设置、38 项成就、武器涂装与风云榜战绩。</div>
+
+          <h3 style="margin-top: 14px;">按键自定义（点击键帽后按新键）</h3>
+          <div id="keybind-list" class="keybind-list"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 5. 战绩风云榜 -->
+  <div id="leaderboard-screen" class="overlay-screen hidden">
+    <div class="glass-card lb-shell">
+      <div class="armory-header">
+        <div>
+          <span class="brand-badge">战绩碑林 · HALL OF INK</span>
+          <h2>本地战绩风云榜</h2>
+        </div>
+        <div class="armory-toolbar">
+          <button id="btn-clear-leaderboard" class="btn-chip">清空碑录</button>
+          <button id="btn-close-leaderboard" class="btn-primary small">返回卷首</button>
+        </div>
+      </div>
+      <div class="lb-table-wrap">
+        <table class="lb-table">
+          <thead>
+            <tr>
+              <th>名次</th>
+              <th>战功分</th>
+              <th>山水战境</th>
+              <th>难度</th>
+              <th>波次</th>
+              <th>斩获 (命中率)</th>
+              <th>落款时间</th>
+            </tr>
+          </thead>
+          <tbody id="leaderboard-body"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <!-- 5B. 成就收藏与丹青武器涂装画卷 -->
+  <div id="achievements-screen" class="overlay-screen hidden">
+    <div class="glass-card ach-shell">
+      <div class="armory-header">
+        <div>
+          <span class="brand-badge">墨印功勋录 · ACHIEVEMENTS & SKINS</span>
+          <h2>三十八功勋成就 & 兵器丹青涂装</h2>
+        </div>
+        <div class="armory-toolbar">
+          <span id="ach-progress-summary" class="ach-summary-pill">已达成 0 / 38 项战功成就</span>
+          <button id="btn-close-achievements" class="btn-primary small">返回卷首</button>
+        </div>
+      </div>
+      <div class="ach-scroll-body">
+        <div class="section-label" style="margin-top: 4px;">兵器丹青涂装（达成成就自动解锁，实时应用于六把国风兵器）</div>
+        <div id="skin-selector-grid" class="skin-grid"></div>
+        <div class="section-label">三十八项国风战功成就</div>
+        <div id="achievements-grid" class="ach-grid"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 6. Blender 兵器谱与水墨画廊 -->
+  <div id="armory-screen" class="overlay-screen hidden">
+    <div class="armory-shell glass-card">
+      <div class="armory-header">
+        <div>
+          <span class="brand-badge">BLENDER 5.3 兵器谱 · 水墨光追图鉴</span>
+          <h2>3D 兵器机关鉴赏 & 水墨丹青画廊</h2>
+        </div>
+        <div class="armory-toolbar">
+          <select id="armory-skin-select" class="skin-select-mini" title="切换兵器丹青涂装预览">
+            <option value="default">涂装：原器乌木青瓷</option>
+            <option value="blue_white">涂装：青花瓷韵 (3成就)</option>
+            <option value="gold_inlay">涂装：错金银玄铁 (8成就)</option>
+            <option value="vermilion_gold">涂装：朱漆描金御器 (15成就)</option>
+          </select>
+          <button id="btn-armory-3d" class="btn-chip active">3D 实时鉴赏 (12 件)</button>
+          <button id="btn-armory-gallery" class="btn-chip">水墨光追画廊 (6 幅)</button>
+          <button id="btn-armory-wire" class="btn-chip">墨线骨架: 关</button>
+          <button id="btn-armory-rot" class="btn-chip active">自动旋观: 开</button>
+          <button id="btn-close-armory" class="btn-primary small">返回卷首</button>
+        </div>
+      </div>
+      <div id="armory-3d-body" class="armory-body">
+        <div id="armory-model-list" class="armory-sidebar"></div>
+        <div class="armory-stage">
+          <canvas id="armory-canvas"></canvas>
+          <div class="armory-overlay-info">
+            <h3 id="armory-title">墨锋 · 青瓷机关连铳</h3>
+            <p id="armory-desc"></p>
+            <div id="armory-stats" class="armory-stats"></div>
+            <div class="armory-hint">鼠标左键拖拽 360° 赏析 · 滚轮缩放 · 右键平移</div>
+          </div>
+        </div>
+      </div>
+      <div id="armory-gallery-body" class="gallery-grid hidden">
+        <figure><img src="./assets/renders/showcase_weapons.webp" alt="四兵器陈列" /><figcaption>四把乌木青铜错金国风兵器 · 水墨光追</figcaption></figure>
+        <figure><img src="./assets/renders/showcase_enemies.webp" alt="五神兽阵图" /><figcaption>五尊宋风机关神兽全阵 · 水墨光追</figcaption></figure>
+        <figure><img src="./assets/renders/showcase_rifle.webp" alt="墨锋连铳特写" /><figcaption>墨锋 · 青瓷机关连铳特写 · 水墨光追</figcaption></figure>
+        <figure><img src="./assets/renders/showcase_arena.webp" alt="云海墨山" /><figcaption>第一境：云海墨山 · 宋风演武场</figcaption></figure>
+        <figure><img src="./assets/renders/showcase_foundry.webp" alt="赤壁熔金" /><figcaption>第二境：赤壁熔金 · 冶铁古坊</figcaption></figure>
+        <figure><img src="./assets/renders/showcase_skyport.webp" alt="月夜青黛" /><figcaption>第三境：月夜青黛 · 天穹观星台</figcaption></figure>
+      </div>
+    </div>
+  </div>
+
+  <!-- 7. 实战水墨战术 HUD -->
+  <div id="hud" class="hidden">
+    <div class="hud-top">
+      <div class="hud-pill">
+        <span class="seal-mini">战</span>
+        <span id="wave-num" class="pill-strong">第 1 波</span>
+        <span class="divider">|</span>
+        <span>余敌 <strong id="enemies-left">0</strong></span>
+        <span class="divider">|</span>
+        <span id="weather-tag" class="weather-pill">晴岚晓雾</span>
+      </div>
+      <div class="hud-pill">
+        <span>战功 <strong id="score-val" class="accent">0</strong></span>
+        <span class="divider">|</span>
+        <span>信用点 <strong id="credits-val" class="gold">0 CR</strong></span>
+        <span class="divider">|</span>
+        <span>斩获 <strong id="kills-val">0</strong></span>
+        <span class="divider">|</span>
+        <span id="fps-val" class="fps-tag">60 FPS</span>
+      </div>
+    </div>
+
+    <!-- 新模式目标状态条（守护香炉血条 / 限时破阵倒计时 / 狙击试炼积分） -->
+    <div id="mode-objective" class="mode-objective hidden">
+      <div class="mode-obj-head">
+        <span id="mode-obj-label">守护香炉</span>
+        <strong id="mode-obj-val">1000 / 1000 HP</strong>
+      </div>
+      <div class="mode-obj-track"><div id="mode-obj-fill"></div></div>
+    </div>
+
+    <div id="boss-bar-wrap" class="boss-bar-wrap hidden">
+      <div class="boss-label">
+        <strong id="boss-name">饕餮镇世巨像 · 一阶【铜钱盾阵】</strong>
+        <span id="boss-weakpoint" class="boss-weak-hint">弱点：八卦铜钱盾环 / 胸前火灵宝珠</span>
+      </div>
+      <div class="boss-track">
+        <div id="boss-bar-fill"></div>
+        <span class="boss-phase-tick" style="left: 33.3%"></span>
+        <span class="boss-phase-tick" style="left: 66.6%"></span>
+      </div>
+    </div>
+
+    <div class="radar-wrap">
+      <canvas id="radar-canvas" width="144" height="144"></canvas>
+      <div class="radar-tag">墨盘罗盘</div>
+    </div>
+
+    <div id="killfeed" class="killfeed"></div>
+    <div id="wave-banner" class="wave-banner hidden"></div>
+    <div id="damage-popups" class="damage-popups"></div>
+    <!-- 书法击杀飞字池（斩 / 破 / 绝）与连斩朱砂篆印 -->
+    <div id="calligraphy-popups" class="calligraphy-popups"></div>
+    <div id="streak-seal" class="streak-seal hidden"></div>
+
+    <!-- 残墨慢动作印章提示 -->
+    <div id="slowmo-tag" class="slowmo-tag hidden">残墨凝滞 · 终结一瞬</div>
+
+    <!-- 360° 毛笔飞白朱砂受击方向弧 -->
+    <div id="damage-arc-wrap" class="damage-arc-wrap"></div>
+
+    <!-- 无障碍音效方向字幕条 -->
+    <div id="audio-subtitles" class="audio-subtitles hidden"></div>
+
+    <!-- 演武引导浮动宣笺 -->
+    <div id="tutorial-box" class="tutorial-box hidden">
+      <div class="tut-head">
+        <span id="tutorial-step">演武引导 1 / 3</span>
+        <button id="btn-skip-tutorial" class="tut-skip">略过</button>
+      </div>
+      <div id="tutorial-text" class="tut-text"></div>
+    </div>
+
+    <!-- 破云墨镜 / 惊雷青铜星盘瞄准镜（含密位刻度、实时测距与 Shift 屏息息力条） -->
+    <div id="scope-overlay" class="scope-overlay">
+      <div class="scope-ring">
+        <div class="scope-inner-ring"></div>
+      </div>
+      <div class="scope-line-h"></div>
+      <div class="scope-line-v"></div>
+      <!-- 星盘密位刻度 -->
+      <div class="scope-ticks-h">
+        <span></span><span></span><span></span><span></span>
+        <span class="gap"></span>
+        <span></span><span></span><span></span><span></span>
+      </div>
+      <div class="scope-ticks-v">
+        <span></span><span></span><span></span><span></span>
+        <span class="gap"></span>
+        <span></span><span></span><span></span><span></span>
+      </div>
+      <div class="scope-center-dot"></div>
+      <div id="scope-dist" class="scope-dist">测距 --.- 米</div>
+      <div id="scope-breath-wrap" class="scope-breath-wrap">
+        <div id="scope-breath-label" class="scope-breath-label">按住 SHIFT 屏息稳镜</div>
+        <div class="scope-breath-track"><div id="scope-breath-fill"></div></div>
+      </div>
+      <div id="scope-tag" class="scope-tag">破云墨镜 2.7× · 锁敌</div>
+    </div>
+
+    <!-- 4 样式朱砂动态准星 + 命中/破心叉 -->
+    <div id="crosshair" class="crosshair" data-style="cross">
+      <span class="ch top"></span>
+      <span class="ch right"></span>
+      <span class="ch bottom"></span>
+      <span class="ch left"></span>
+      <span class="ch-ring"></span>
+      <span class="ch-dot"></span>
+    </div>
+    <div id="hitmarker" class="hitmarker hidden">
+      <span></span><span></span><span></span><span></span>
+    </div>
+
+    <div id="reload-bar-wrap" class="reload-wrap hidden">
+      <div class="reload-label">正在更换弹匣...</div>
+      <div class="reload-track"><div id="reload-bar-fill"></div></div>
+    </div>
+
+    <div class="hud-bottom-left glass-hud">
+      <div id="invuln-tag" class="invuln-tag hidden">护体罡气无敌 · 3.0s</div>
+      <div class="stat-bar-row">
+        <span class="stat-label shield">罡气 SHD</span>
+        <div class="bar-track"><div id="shield-fill" class="bar-fill shield"></div></div>
+        <span id="shield-text" class="stat-num">100/100</span>
+      </div>
+      <div class="stat-bar-row">
+        <span class="stat-label hp">护甲 HP</span>
+        <div class="bar-track"><div id="hp-fill" class="bar-fill hp"></div></div>
+        <span id="hp-text" class="stat-num">100/100</span>
+      </div>
+      <div class="skill-mini-row">
+        <div class="skill-pill">
+          <div class="skill-pill-head"><span id="dash-text">E 瞬步就绪</span></div>
+          <div class="bar-track thin"><div id="dash-fill" class="bar-fill dash"></div></div>
+        </div>
+        <div id="qi-pill-wrap" class="skill-pill qi">
+          <div class="skill-pill-head"><span id="qi-text">墨韵 0%</span></div>
+          <div class="bar-track thin"><div id="qi-fill" class="bar-fill qi"></div></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="hud-bottom-right glass-hud">
+      <div class="weapon-slots">
+        <div id="slot-1" class="w-slot active"><kbd>1</kbd> 墨锋</div>
+        <div id="slot-2" class="w-slot"><kbd>2</kbd> 破云</div>
+        <div id="slot-3" class="w-slot"><kbd>3</kbd> 碎玉</div>
+        <div id="slot-4" class="w-slot"><kbd>4</kbd> 惊雷</div>
+        <div id="slot-5" class="w-slot"><kbd>5</kbd> 陌刀</div>
+        <div id="slot-6" class="w-slot"><kbd>6</kbd> 连弩</div>
+      </div>
+      <div id="weapon-name" class="weapon-name">墨锋 · 青瓷机关连铳</div>
+      <div class="ammo-readout">
+        <span id="ammo-cur" class="ammo-cur">32</span>
+        <span id="ammo-res" class="ammo-res">/ 160</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- 8. 暂停画卷 -->
+  <div id="pause-screen" class="overlay-screen hidden">
+    <div class="glass-card modal-card">
+      <div class="brand-badge">暂歇笔锋 · PAUSED</div>
+      <h2>演武暂歇</h2>
+      <p>随时可调校水墨预设、准星丹青、灵敏度与按键，点「继续破阵」重锁视角。</p>
+      <div class="modal-actions">
+        <button id="btn-resume" class="btn-primary">继续破阵</button>
+        <button id="btn-pause-settings" class="btn-secondary">水墨画质 / 准星 / 按键设置</button>
+        <button id="btn-restart" class="btn-secondary">重开此卷</button>
+        <button id="btn-back-menu" class="btn-ghost">返回卷首</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 全局成就解锁宣纸横幅 Toast -->
+  <div id="achievement-toast" class="achievement-toast hidden">
+    <span id="ach-toast-icon" class="ach-toast-seal">印</span>
+    <div>
+      <strong id="ach-toast-title">成就达成</strong>
+      <p id="ach-toast-desc"></p>
+    </div>
+  </div>
+
+  <!-- 9. 战局终卷结算 -->
+  <div id="gameover-screen" class="overlay-screen hidden">
+    <div class="glass-card modal-card">
+      <div id="over-badge" class="brand-badge danger">笔尽墨收 · SIGNAL LOST</div>
+      <h2 id="over-heading">此卷已终 · 战绩刻入风云榜</h2>
+      <div class="over-stats-grid">
+        <div><span>抵达波次</span><strong id="over-wave">第 1 波</strong></div>
+        <div><span>本局战功</span><strong id="over-score" class="accent">0</strong></div>
+        <div><span>斩获敌机</span><strong id="over-kills">0</strong></div>
+        <div><span>破心 / 折臂</span><strong id="over-crits">0</strong></div>
+        <div><span>射击命中率</span><strong id="over-acc">0%</strong></div>
+        <div><span>最高纪录</span><strong id="over-best" class="gold">0</strong></div>
+      </div>
+      <div class="modal-actions">
+        <button id="btn-retry" class="btn-primary">再挥墨锋</button>
+        <button id="btn-over-menu" class="btn-secondary">返回卷首</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>
