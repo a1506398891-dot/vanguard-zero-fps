@@ -75,6 +75,8 @@ export class GameLoop {
 
       g.enemies.update(worldDt, g.player, g.weapons, {
         onPlayerHit: (dmg, src) => g.combat.onPlayerHit(dmg, src),
+        coopTargets: g.mp?.getCoopAllyTargets?.() || [],
+        onCoopAllyHit: (allyId, dmg, src) => g.mp?.forwardCoopEnemyDamage?.(allyId, dmg, src),
         onPickup: (msg, col) => g.hud.pushFeed(msg, col),
         onWaveBanner: (wave, isBoss, count) => {
           const bossLabel = wave % 6 === 0 ? "玄武镇海巨像降临" : "饕餮镇世巨像降临";
@@ -113,6 +115,7 @@ export class GameLoop {
         censerPos: g.modes?.modeId === "censer" && g.modes.censerGroup?.visible ? g.modes.censerPos : null,
         jarPositions: g.hazards?.getActivePositions() || [],
         remotePlayers: g.mp?.isActive() ? g.mp.avatars.getRadarEntries() : [],
+        blessings: g.blessings || {},
       });
 
       const hpRatio = g.player.health / Math.max(1, g.player.maxHealth);

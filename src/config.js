@@ -73,7 +73,7 @@ export const GAME_MODES = {
     id: "endless",
     name: "无尽演武",
     badge: "经典波次",
-    desc: "波次递增 + 每 3 波三阶段饕餮首领 + 工坊淬炼",
+    desc: "波次递增 + 每 3 波饕餮/玄武双首领 + 四象灵符 + 工坊淬炼",
   },
   censer: {
     id: "censer",
@@ -97,7 +97,7 @@ export const GAME_MODES = {
     id: "practice",
     name: "演武靶场",
     badge: "自由试兵",
-    desc: "免伤无限备弹自由试六兵，实时测算 DPS，按 H 召唤饕餮",
+    desc: "免伤无限备弹自由试六兵，实时测算 DPS，按 H 轮召饕餮 / 玄武",
   },
 };
 

@@ -62,11 +62,55 @@ export class MultiplayerController {
     this._poseAccum = 0;
     this._enemySyncAccum = 0;
     this._coopNextWaveTimer = 0;
+    this._pingAccum = 0;
+    this.pingMs = null;
+    this._calloutCooldown = 0;
     this._msgSeq = 0;
     this._seenMsgIds = new Set();
     this._seenMsgQueue = [];
     this.respawnTimer = 0;
     this.statusText = "未连接联机房间";
+  }
+
+  /** 返回合作模式下全部存活远程队友的坐标表，供房主 AI 仇恨与弹丸命中判定 */
+  getCoopAllyTargets() {
+    if (!this.isActive() || !this.isHost || this.netMode !== "coop") return [];
+    const out = [];
+    for (const av of this.avatars.avatars.values()) {
+      if (av.alive) out.push({ id: av.peerId, pos: av.pos });
+    }
+    return out;
+  }
+
+  /** 房主将敌军命中队友的伤害包实时转发给对应房客 */
+  forwardCoopEnemyDamage(targetId, dmg, srcPos) {
+    if (!this.isActive() || !this.isHost || this.netMode !== "coop") return;
+    this._broadcast({
+      t: "coop_dmg",
+      targetId,
+      dmg,
+      srcPos: srcPos ? [Number(srcPos.x.toFixed(2)), Number(srcPos.y.toFixed(2)), Number(srcPos.z.toFixed(2))] : null,
+    });
+  }
+
+  /** 联机快捷宋风战吼信号（Z 集合 / X 集火首领 / C 留意火药坛 / V 称赞） */
+  sendQuickCallout(idx) {
+    if (!this.isActive() || this._calloutCooldown > 0) return false;
+    const msgs = [
+      "集合阵前，并肩破敌！",
+      "集火首领弱点，一举破盾！",
+      "留意庭院朱砂火药宝坛！",
+      "同袍好身手，墨锋无双！",
+    ];
+    const text = msgs[idx] || msgs[0];
+    this._calloutCooldown = 1.6;
+    const p = this.game.player.pos;
+    const posArr = [Number(p.x.toFixed(2)), Number(p.y.toFixed(2)), Number(p.z.toFixed(2))];
+    this.game.sound.playPickup(true);
+    this.game.hud.pushFeed(`【战吼】${this.localName}：${text}`, "#e2b24e");
+    this._broadcast({ t: "callout", name: this.localName, text, pos: posArr });
+    this.broadcastVfx("beacon", { fromPos: posArr });
+    return true;
   }
 
   isActive() {
@@ -386,7 +430,7 @@ export class MultiplayerController {
   /** 房主与房客共同进入联机战局 */
   async _enterMultiplayerMatch() {
     const g = this.game;
-    this.inMatch = true;
+    this.inMatch = false;
     this.respawnTimer = 0;
     this._coopNextWaveTimer = 0;
     this.avatars.clearAll();
@@ -447,6 +491,7 @@ export class MultiplayerController {
     }
 
     g._hadPointerLock = false;
+    this.inMatch = true;
     g.setMode("playing");
     g.tryPointerLock();
     this._renderScoreboardHUD();
@@ -460,9 +505,10 @@ export class MultiplayerController {
       : pts[slotIdx % pts.length];
     g.player.pos.set(sp[0], sp[1] || 0, sp[2]);
     g.player.vel.set(0, 0, 0);
-    // 朝向庭院中心
+    // 朝向庭院中心并立即同步相机位姿
     g.player.yaw = Math.atan2(-sp[0], -sp[2]);
     g.player.pitch = 0;
+    g.player._syncCamera?.(0);
   }
 
   _handlePeerLeft(peerId) {
@@ -710,6 +756,37 @@ export class MultiplayerController {
         this._applyPvpScoreUpdate(msg.killerId, msg.killerName, msg.victimName, msg.isCrit, msg.winnerId, msg.winnerName);
         break;
       }
+
+      case "coop_dmg": {
+        if (!this.isCoopGuest() || msg.targetId !== this.localId) return;
+        const src = msg.srcPos ? new THREE.Vector3(...msg.srcPos) : null;
+        g.combat.onPlayerHit(msg.dmg || 14, src);
+        break;
+      }
+
+      case "callout": {
+        if (!this.inMatch) return;
+        g.sound.playPickup(true);
+        g.hud.pushFeed(`【战吼】${msg.name || "同袍"}：${msg.text || "集合！"}`, "#e2b24e");
+        if (msg.pos) this.avatars.playRemoteVfx({ kind: "beacon", fromPos: msg.pos });
+        if (this.isHost && this.roster.size > 2) this._broadcast(msg, msg.from);
+        break;
+      }
+
+      case "ping": {
+        if (this.isHost) {
+          this._broadcast({ t: "pong", to: msg.from, ts: msg.ts });
+        }
+        break;
+      }
+
+      case "pong": {
+        if (msg.to === this.localId && typeof msg.ts === "number") {
+          this.pingMs = Math.max(1, Math.round(performance.now() - msg.ts));
+          this._renderScoreboardHUD();
+        }
+        break;
+      }
     }
   }
 
@@ -849,8 +926,18 @@ export class MultiplayerController {
     if (!this.isActive()) return;
     const g = this.game;
 
-    // 1. 远程侠客 3D 替身丝滑插值
-    this.avatars.update(dt);
+    // 1. 远程侠客 3D 替身丝滑插值 + 2D 锐利名牌投影
+    this.avatars.update(dt, g.pipeline.camera, g.player.pos);
+    if (this._calloutCooldown > 0) this._calloutCooldown = Math.max(0, this._calloutCooldown - dt);
+
+    // 1B. 房客每 2 秒测量一次往返延迟 RTT
+    if (!this.isHost) {
+      this._pingAccum += dt;
+      if (this._pingAccum >= 2.0) {
+        this._pingAccum = 0;
+        this._sendToHost({ t: "ping", ts: performance.now() });
+      }
+    }
 
     // 2. 复生倒计时
     if (this.respawnTimer > 0) {
@@ -1008,9 +1095,14 @@ export class MultiplayerController {
     }
     el.classList.remove("hidden");
     const rows = [...this.roster.values()].sort((a, b) => b.kills - a.kills || b.score - a.score);
-    const title = this.netMode === "pvp" ? `演武对决 · 房号 ${this.roomCode} (先${this.pvpKillGoal}斩)` : `结阵共斗 · 房号 ${this.roomCode}`;
+    const pingBadge = this.isHost
+      ? `<span class="mp-ping">房主</span>`
+      : this.pingMs !== null
+        ? `<span class="mp-ping">${this.pingMs <= 3 ? "直连 <3ms" : `${this.pingMs}ms`}</span>`
+        : `<span class="mp-ping">联机中</span>`;
+    const title = this.netMode === "pvp" ? `演武对决 · ${this.roomCode} (先${this.pvpKillGoal}斩)` : `结阵共斗 · ${this.roomCode}`;
     el.innerHTML = `
-      <div class="mp-sb-head">${title}</div>
+      <div class="mp-sb-head"><span>${title}</span>${pingBadge}</div>
       ${rows
         .map(
           (p) => `
@@ -1020,6 +1112,7 @@ export class MultiplayerController {
         </div>`
         )
         .join("")}
+      <div class="mp-sb-hint">Z 集合 · X 集火 · C 火药坛 · V 称赞</div>
     `;
   }
 }

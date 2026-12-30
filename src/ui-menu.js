@@ -767,6 +767,11 @@ export class MenuUIController {
       } else if (e.code === km.mute) {
         const muted = g.sound.toggleMute();
         g.hud.pushFeed(muted ? "音频已静音" : "音频已恢复", "#b88228");
+      } else if (g.mp?.isActive()) {
+        if (e.code === "KeyZ") g.mp.sendQuickCallout(0);
+        else if (e.code === "KeyX") g.mp.sendQuickCallout(1);
+        else if (e.code === "KeyC") g.mp.sendQuickCallout(2);
+        else if (e.code === "KeyV") g.mp.sendQuickCallout(3);
       }
     });
 

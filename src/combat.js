@@ -206,7 +206,7 @@ export class CombatSystem {
       const right = new THREE.Vector3(1, 0, 0).applyQuaternion(g.pipeline.camera.quaternion).normalize();
       const up = new THREE.Vector3(0, 1, 0).applyQuaternion(g.pipeline.camera.quaternion).normalize();
       g.particles.spawnBladeSlash(eye, baseDir, right, up, g.weapons.slashCombo);
-      g.mp?.broadcastVfx?.("slash", { from: [eye.x, eye.y, eye.z], dir: [baseDir.x, baseDir.y, baseDir.z], combo: g.weapons.slashCombo });
+      g.mp?.broadcastVfx?.("slash", { fromPos: [eye.x, eye.y, eye.z], dir: [baseDir.x, baseDir.y, baseDir.z], combo: g.weapons.slashCombo });
 
       // 主动扫飞前方扇区全部敌军弹丸 + 顺势斩爆前方庭院火药坛
       g.enemies.deflectNearbyProjectiles(eye, baseDir, weaponCfg.deflectRange || 5.8, (proj) =>
@@ -503,13 +503,13 @@ export class CombatSystem {
 
       if (weaponCfg.type === "railgun") {
         g.particles.spawnRailgunBeam(muzzleWorld, beamEnd);
-        g.mp?.broadcastVfx?.("railgun", { from: [muzzleWorld.x, muzzleWorld.y, muzzleWorld.z], to: [beamEnd.x, beamEnd.y, beamEnd.z] });
+        g.mp?.broadcastVfx?.("railgun", { fromPos: [muzzleWorld.x, muzzleWorld.y, muzzleWorld.z], to: [beamEnd.x, beamEnd.y, beamEnd.z] });
       } else if (weaponCfg.type === "shotgun") {
         g.particles.spawnBulletTracer(muzzleWorld, beamEnd, weaponCfg.tracerColor, 0.026, 2.0, 145);
-        if (p === 0) g.mp?.broadcastVfx?.("tracer", { from: [muzzleWorld.x, muzzleWorld.y, muzzleWorld.z], to: [beamEnd.x, beamEnd.y, beamEnd.z], color: weaponCfg.tracerColor });
+        if (p === 0) g.mp?.broadcastVfx?.("tracer", { fromPos: [muzzleWorld.x, muzzleWorld.y, muzzleWorld.z], to: [beamEnd.x, beamEnd.y, beamEnd.z], color: weaponCfg.tracerColor });
       } else {
         g.particles.spawnBulletTracer(muzzleWorld, beamEnd, weaponCfg.tracerColor, 0.036, 3.0, 130);
-        g.mp?.broadcastVfx?.("tracer", { from: [muzzleWorld.x, muzzleWorld.y, muzzleWorld.z], to: [beamEnd.x, beamEnd.y, beamEnd.z], color: weaponCfg.tracerColor });
+        g.mp?.broadcastVfx?.("tracer", { fromPos: [muzzleWorld.x, muzzleWorld.y, muzzleWorld.z], to: [beamEnd.x, beamEnd.y, beamEnd.z], color: weaponCfg.tracerColor });
       }
     }
 
@@ -548,7 +548,7 @@ export class CombatSystem {
       g.particles.spawnInkMist(p, 0.72 + i * 0.12, 0.65, i === 1 ? 0x1d7f84 : 0x141a22, 0.56);
     }
     g.achievements?.recordDash?.();
-    g.mp?.broadcastVfx?.("dash", { from: [origin.x, origin.y, origin.z] });
+    g.mp?.broadcastVfx?.("dash", { fromPos: [origin.x, origin.y, origin.z] });
     return true;
   }
 
@@ -564,7 +564,7 @@ export class CombatSystem {
 
     const center = g.player.pos.clone();
     g.particles.spawnBossShockwave(center, 18.0);
-    g.mp?.broadcastVfx?.("ult", { from: [center.x, center.y, center.z] });
+    g.mp?.broadcastVfx?.("ult", { fromPos: [center.x, center.y, center.z] });
     if (g.mp?.isPvp()) {
       for (const av of g.mp.avatars.avatars.values()) {
         if (av.alive && av.pos.distanceTo(center) <= 18.0) {

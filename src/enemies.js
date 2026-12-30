@@ -1208,12 +1208,26 @@ export class EnemyManager {
         this._updateBossMechanics(e, dt, player, callbacks);
       }
 
-      // 守护香炉模式：标记袭击香炉的敌军改为追踪/攻击香炉
+      // 守护香炉模式优先袭击香炉；联机合作模式自动锁定场上最近的存活玩家（房主或同袍）！
       const attackingCenser = Boolean(e.targetCenser && censerPos && this.modeRules?.censerAlive);
-      const focusPos = attackingCenser ? censerPos : playerPos;
-      const focusAim = attackingCenser
-        ? new THREE.Vector3(censerPos.x, censerPos.y + 1.35, censerPos.z)
-        : playerEye;
+      let focusPos = playerPos;
+      let focusAim = playerEye;
+      if (attackingCenser) {
+        focusPos = censerPos;
+        focusAim = new THREE.Vector3(censerPos.x, censerPos.y + 1.35, censerPos.z);
+      } else if (callbacks.coopTargets && callbacks.coopTargets.length > 0) {
+        let bestD2 = player.alive
+          ? (playerPos.x - e.group.position.x) ** 2 + (playerPos.z - e.group.position.z) ** 2
+          : Infinity;
+        for (const ally of callbacks.coopTargets) {
+          const ad2 = (ally.pos.x - e.group.position.x) ** 2 + (ally.pos.z - e.group.position.z) ** 2;
+          if (ad2 < bestD2) {
+            bestD2 = ad2;
+            focusPos = ally.pos;
+            focusAim = new THREE.Vector3(ally.pos.x, ally.pos.y + 1.55, ally.pos.z);
+          }
+        }
+      }
 
       const toTarget = new THREE.Vector3(focusPos.x - e.group.position.x, 0, focusPos.z - e.group.position.z);
       const dist = toTarget.length();
@@ -1480,6 +1494,24 @@ export class EnemyManager {
             onCenserHit(p.damage);
             continue;
           }
+        }
+
+        // 合作模式检测敌方飞弹命中远程同袍并实时转发伤害
+        if (callbacks.coopTargets && callbacks.onCoopAllyHit) {
+          let hitAlly = false;
+          for (const ally of callbacks.coopTargets) {
+            const adx = p.mesh.position.x - ally.pos.x;
+            const adz = p.mesh.position.z - ally.pos.z;
+            const ady = p.mesh.position.y - (ally.pos.y + 1.0);
+            if (adx * adx + adz * adz < 0.62 * 0.62 && Math.abs(ady) < 1.08) {
+              p.mesh.visible = false;
+              this.projectiles.splice(i, 1);
+              callbacks.onCoopAllyHit(ally.id, p.damage, p.sourcePos);
+              hitAlly = true;
+              break;
+            }
+          }
+          if (hitAlly) continue;
         }
 
         const dx = p.mesh.position.x - playerPos.x;

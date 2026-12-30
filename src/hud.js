@@ -1,4 +1,4 @@
-import { formatKeyCode } from "./config.js";
+import { formatKeyCode, BLESSINGS } from "./config.js";
 
 /**
  * VANGUARD ZERO — 增强版战术 HUD
@@ -22,6 +22,8 @@ export class HUDManager {
       weaponName: document.getElementById("weapon-name"),
       reloadBarWrap: document.getElementById("reload-bar-wrap"),
       reloadBarFill: document.getElementById("reload-bar-fill"),
+      lowAmmoHint: document.getElementById("low-ammo-hint"),
+      blessingStrip: document.getElementById("blessing-hud-strip"),
       waveNum: document.getElementById("wave-num"),
       enemiesLeft: document.getElementById("enemies-left"),
       scoreVal: document.getElementById("score-val"),
@@ -76,6 +78,7 @@ export class HUDManager {
     this.colorblindMode = false;
     this.audioSubtitlesEnabled = false;
     this._subtitleThrottle = new Map();
+    this._lastBlessingsKey = "";
 
     // 预分配 12 个复用伤害数字 DOM 池
     this.dmgPool = [];
@@ -356,10 +359,34 @@ export class HUDManager {
       if (el) el.classList.toggle("active", weapons.currentId === id);
     }
 
-    // 换弹条
+    // 换弹条与弹尽提示
     this.el.reloadBarWrap.classList.toggle("hidden", !weapons.reloading);
     if (weapons.reloading) {
       this.el.reloadBarFill.style.width = `${Math.min(100, weapons.reloadProgress * 100)}%`;
+    }
+    if (this.el.lowAmmoHint) {
+      const showEmpty = !cfg.isMelee && !weapons.reloading && st.ammo === 0;
+      this.el.lowAmmoHint.classList.toggle("hidden", !showEmpty);
+      if (showEmpty) {
+        this.el.lowAmmoHint.textContent = st.reserve > 0 ? "弹尽 · 按 R 装填弹匣" : "备弹耗尽 · 切换其他兵器";
+      }
+    }
+
+    // 实战四象赐福徽标条（脏检查仅在请符变更时写入 DOM，0 帧耗！）
+    if (this.el.blessingStrip && extra?.blessings) {
+      const entries = Object.entries(extra.blessings).filter(([, v]) => v > 0);
+      const key = entries.map(([k, v]) => `${k}:${v}`).join(",");
+      if (key !== this._lastBlessingsKey) {
+        this._lastBlessingsKey = key;
+        this.el.blessingStrip.classList.toggle("hidden", entries.length === 0);
+        this.el.blessingStrip.innerHTML = entries
+          .map(([id, cnt]) => {
+            const def = BLESSINGS.find((b) => b.id === id);
+            if (!def) return "";
+            return `<span class="bl-mini-seal" style="--bl-c:${def.color}" title="${def.name}：${def.desc}"><b>${def.icon}</b>${cnt > 1 ? `×${cnt}` : ""}</span>`;
+          })
+          .join("");
+      }
     }
 
     // 波次 / 剩余敌数 / 分数 / 信用点
