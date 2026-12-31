@@ -182,7 +182,7 @@ export class GameModeController {
         g.player.qi = g.player.maxQi; // 入靶场即满气，随时体验 Q 泼墨江山与 E 瞬步
         g.weapons.setModeOverrides({ infiniteReserve: true });
         g.enemies.setModeRules({ type: "practice" });
-        g.hud.showBanner("演武靶场 · 六兵自由试炼", "免伤无限备弹 · 实时测算 DPS · 按 H 轮流召唤饕餮 / 玄武首领！", false);
+        g.hud.showBanner("演武靶场 · 六兵自由试炼", "免伤无限备弹 · 实时测算 DPS · 按 H 轮流召唤饕餮 / 玄武 / 朱雀三首领！", false);
       } else {
         this.timeLeft = 0;
         this.targetCount = 0;

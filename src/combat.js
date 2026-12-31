@@ -896,7 +896,12 @@ export class CombatSystem {
   /** 统一结束本局战事（玩家阵亡或新模式大捷/失利），刻录风云榜并展示结算画卷 */
   finishAndRecordMatch(acc, opts = {}) {
     const g = this.game;
-    clearRunProgress();
+    // 仅当本局属于正在续写的残卷进度（或本局已写入过跨波进度）时才清理残卷；
+    // 演武靶场、限时破阵、狙击试炼或未过第 1 波的新局结束绝不误删玩家原有的多波无尽/香炉存档！
+    if (g.isResumedRun && (g.activeModeId === "endless" || g.activeModeId === "censer")) {
+      clearRunProgress();
+      g.isResumedRun = false;
+    }
     addLeaderboardEntry({
       score: g.stats.score,
       mapId: g.activeMapId,

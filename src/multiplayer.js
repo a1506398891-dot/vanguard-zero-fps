@@ -30,7 +30,7 @@ function randomPlayerName() {
  * 方案 A：零服务器纯前端 WebRTC P2P + 同源 BroadcastChannel 双通道联机引擎（MultiplayerController）
  * - 公网跨设备：通过本地托管 PeerJS + 公共 STUN 房号直连，无需自建服务器，直接运行于 GitHub Pages
  * - 同机多标签 / 离线实测：同步开启 BroadcastChannel 毫秒级直连，零外部抖动
- * - 支持双人/四人合作共斗（Co-op 共战波次与饕餮/玄武双首领）与墨影演武对决（PvP 率先十斩大捷）
+ * - 支持双人/四人合作共斗（Co-op 共战波次与饕餮/玄武/朱雀三首领）与墨影演武对决（PvP 率先十斩大捷）
  */
 export class MultiplayerController {
   constructor(game) {
@@ -1066,7 +1066,7 @@ export class MultiplayerController {
       const roomSummary = document.getElementById("mp-room-meta");
       if (roomSummary) {
         const mName = MAPS[this.mapId]?.name || this.mapId;
-        const modeTxt = this.netMode === "pvp" ? `墨影演武对决（先 ${this.pvpKillGoal} 斩胜）` : "双人/四人合作共斗（共斩神兽与双首领）";
+        const modeTxt = this.netMode === "pvp" ? `墨影演武对决（先 ${this.pvpKillGoal} 斩胜）` : "双人/四人合作共斗（共斩神兽与三首领）";
         roomSummary.textContent = `玩法：${modeTxt}  |  战境：${mName}`;
       }
 

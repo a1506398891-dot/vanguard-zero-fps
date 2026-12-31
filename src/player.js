@@ -73,11 +73,12 @@ export class PlayerController {
     this.scopeSwayY = 0;
     this.scopeBlend = 0;
 
-    // 第一人称 / 第三人称越肩侠客视角切换（按 T 键实时切换 + 防穿墙射线裁剪）
+    // 第一人称 / 第三人称越肩侠客视角切换（按 T 键实时切换 + 5 射线包络防穿墙裁剪）
     this.thirdPerson = false;
     this.cameraClipFn = null;
     this._tpAnchor = new THREE.Vector3();
     this._tpDesired = new THREE.Vector3();
+    this._tpCurrentDist = 2.85;
 
     // 相机扎实后坐力、受击顿挫、横移侧倾、落地微沉
     this.recoilPitch = 0;
@@ -90,10 +91,16 @@ export class PlayerController {
     this.shakeStrength = 0;
     this.disableScreenShake = false;
 
-    // 输入状态
+    // 输入状态（含电脑快速点射输入缓冲与移动端触控虚拟摇杆通道）
     this.keys = {};
     this.mouseDown = false;
     this.rightMouseDown = false;
+    this.fireBufferTimer = 0;
+    this.fireTapCount = 0;
+    this.touchMoveX = 0;
+    this.touchMoveY = 0;
+    this.touchSprint = false;
+    this.touchJump = false;
     this.locked = false;
     this.playing = false;
 
@@ -141,6 +148,13 @@ export class PlayerController {
     this.chillTimer = Math.max(this.chillTimer, duration);
   }
 
+  /** 记录一次快速点射输入缓冲（同帧按下并松开或略早于冷却结束也 100% 必发不漏弹） */
+  triggerFireTap(bufferSec = 0.18) {
+    if (!this.alive) return;
+    this.fireBufferTimer = Math.max(this.fireBufferTimer, bufferSec);
+    this.fireTapCount++;
+  }
+
   _bindEvents() {
     window.addEventListener("keydown", (e) => {
       this.keys[e.code] = true;
@@ -160,7 +174,10 @@ export class PlayerController {
     window.addEventListener("mousedown", (e) => {
       if (!this.locked && !this.playing) return;
       if (e.target && e.target.id !== "game-canvas") return;
-      if (e.button === 0) this.mouseDown = true;
+      if (e.button === 0) {
+        this.mouseDown = true;
+        this.triggerFireTap(0.18);
+      }
       if (e.button === 2) this.rightMouseDown = true;
     });
     window.addEventListener("mouseup", (e) => {
@@ -174,6 +191,11 @@ export class PlayerController {
       this.keys = {};
       this.mouseDown = false;
       this.rightMouseDown = false;
+      this.fireBufferTimer = 0;
+      this.touchMoveX = 0;
+      this.touchMoveY = 0;
+      this.touchSprint = false;
+      this.touchJump = false;
     });
   }
 
@@ -209,11 +231,9 @@ export class PlayerController {
     this.scopeSwayY = 0;
     this.scopeBlend = 0;
 
-    // 第一人称 / 第三人称越肩侠客视角切换（按 T 键实时切换 + 防穿墙射线裁剪）
+    // 保留已绑定的防穿墙 cameraClipFn（修复旧版 reset 清空 cameraClipFn 导致贴墙穿模的隐患！）
     this.thirdPerson = false;
-    this.cameraClipFn = null;
-    this._tpAnchor = new THREE.Vector3();
-    this._tpDesired = new THREE.Vector3();
+    this._tpCurrentDist = 2.85;
     this.alive = true;
     this.recoilPitch = 0;
     this.recoilYaw = 0;
@@ -222,6 +242,11 @@ export class PlayerController {
     this.landDip = 0;
     this.mouseDown = false;
     this.rightMouseDown = false;
+    this.fireBufferTimer = 0;
+    this.touchMoveX = 0;
+    this.touchMoveY = 0;
+    this.touchSprint = false;
+    this.touchJump = false;
     this._syncCamera(0);
   }
 
@@ -255,12 +280,14 @@ export class PlayerController {
       return { ok: false };
     }
     const km = this.keyMap;
-    const moveF = (this.keys[km.forward] ? 1 : 0) - (this.keys[km.backward] ? 1 : 0);
-    const moveR = (this.keys[km.right] ? 1 : 0) - (this.keys[km.left] ? 1 : 0);
+    const keyF = (this.keys[km.forward] ? 1 : 0) - (this.keys[km.backward] ? 1 : 0);
+    const keyR = (this.keys[km.right] ? 1 : 0) - (this.keys[km.left] ? 1 : 0);
+    const moveF = THREE.MathUtils.clamp(keyF + (this.touchMoveY || 0), -1, 1);
+    const moveR = THREE.MathUtils.clamp(keyR + (this.touchMoveX || 0), -1, 1);
     const forward = new THREE.Vector3(-Math.sin(this.yaw), 0, -Math.cos(this.yaw));
     const right = new THREE.Vector3(Math.cos(this.yaw), 0, -Math.sin(this.yaw));
     this.dashDir.set(0, 0, 0);
-    if (moveF !== 0 || moveR !== 0) {
+    if (Math.hypot(moveF, moveR) > 0.1) {
       this.dashDir.addScaledVector(forward, moveF).addScaledVector(right, moveR).normalize();
     } else {
       this.dashDir.copy(forward).normalize();
@@ -489,6 +516,9 @@ export class PlayerController {
     if (this.spawnInvulnTimer > 0) {
       this.spawnInvulnTimer = Math.max(0, this.spawnInvulnTimer - dt);
     }
+    if (this.fireBufferTimer > 0) {
+      this.fireBufferTimer = Math.max(0, this.fireBufferTimer - dt);
+    }
 
     if (this.shieldRegenDelay > 0) {
       this.shieldRegenDelay -= dt;
@@ -503,10 +533,13 @@ export class PlayerController {
     if (this.keys[km.backward] || this.keys["ArrowDown"]) moveF -= 1;
     if (this.keys[km.right] || this.keys["ArrowRight"]) moveR += 1;
     if (this.keys[km.left] || this.keys["ArrowLeft"]) moveR -= 1;
+    // 融合手机端虚拟摇杆输入
+    if (Math.abs(this.touchMoveY || 0) > 0.01) moveF = THREE.MathUtils.clamp(moveF + this.touchMoveY, -1, 1);
+    if (Math.abs(this.touchMoveX || 0) > 0.01) moveR = THREE.MathUtils.clamp(moveR + this.touchMoveX, -1, 1);
 
     const inputLen = Math.hypot(moveF, moveR);
     this.isMoving = inputLen > 0.01;
-    const sprintHeld = Boolean(this.keys[km.sprint] || this.keys["ShiftRight"]);
+    const sprintHeld = Boolean(this.keys[km.sprint] || this.keys["ShiftRight"] || this.touchSprint);
     this.isSprinting = this.isMoving && moveF > 0 && sprintHeld && !this.rightMouseDown;
 
     // 破云墨镜 / 惊雷测距镜：Shift 屏住呼吸稳镜（最长 3.5s，松开迅速回息）
@@ -569,7 +602,7 @@ export class PlayerController {
     if (this.onGround) this.coyoteTimer = 0.12;
     else this.coyoteTimer = Math.max(0, this.coyoteTimer - dt);
 
-    if (this.keys[km.jump] && this.coyoteTimer > 0) {
+    if ((this.keys[km.jump] || this.touchJump) && this.coyoteTimer > 0) {
       this.vel.y = 8.6;
       this.onGround = false;
       this.coyoteTimer = 0;
@@ -665,22 +698,48 @@ export class PlayerController {
     this.camera.rotation.z = roll;
 
     if (this.thirdPerson && this.scopeBlend < 0.25) {
-      // 第三人称越肩侠客机位：锚点位于侠客右肩上方，沿视线反方向后拉 2.85m 并做防穿墙解析裁剪！
-      this._tpAnchor.set(this.pos.x, this.pos.y + 1.58 - dip, this.pos.z);
+      // 第三人称越肩侠客机位：先做右肩安全偏移，再用 5 射线近平面包络防穿墙（贴墙瞬间收紧、离墙平滑回弹！）
+      this._tpAnchor.set(this.pos.x, this.pos.y + 1.56 - dip, this.pos.z);
       const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(this.camera.quaternion);
       const right = new THREE.Vector3(1, 0, 0).applyQuaternion(this.camera.quaternion);
-      this._tpDesired
-        .copy(this._tpAnchor)
-        .addScaledVector(right, 0.56)
-        .addScaledVector(fwd, -2.85);
-      this._tpDesired.y += 0.22;
-      if (this._tpDesired.y < 0.35) this._tpDesired.y = 0.35;
+      const up = new THREE.Vector3(0, 1, 0).applyQuaternion(this.camera.quaternion);
 
+      const shoulderTarget = this._tpAnchor.clone().addScaledVector(right, 0.54);
+      let safeShoulder = shoulderTarget;
       if (typeof this.cameraClipFn === "function") {
-        const clipped = this.cameraClipFn(this._tpAnchor, this._tpDesired);
-        if (clipped) this._tpDesired.copy(clipped);
+        const sClip = this.cameraClipFn(this._tpAnchor, shoulderTarget, right, up, 0.20);
+        if (sClip) safeShoulder = sClip;
       }
-      this.camera.position.set(this._tpDesired.x + sx * 0.5, this._tpDesired.y + sy * 0.5, this._tpDesired.z);
+
+      const maxArm = 2.85;
+      const desiredEnd = safeShoulder.clone().addScaledVector(fwd, -maxArm);
+      desiredEnd.y += 0.20;
+      const minY = Math.max(0.38, this._getSupportHeight(desiredEnd.x, desiredEnd.z, desiredEnd.y) + 0.36);
+      if (desiredEnd.y < minY) desiredEnd.y = minY;
+
+      let clippedPos = desiredEnd;
+      if (typeof this.cameraClipFn === "function") {
+        const cPos = this.cameraClipFn(safeShoulder, desiredEnd, right, up, 0.26);
+        if (cPos) clippedPos = cPos;
+      }
+      const targetDist = safeShoulder.distanceTo(clippedPos);
+      // 贴墙缩短距离瞬间响应（零穿模），离墙恢复拉距平滑舒展
+      if (targetDist < this._tpCurrentDist || dt <= 0) {
+        this._tpCurrentDist = targetDist;
+      } else {
+        this._tpCurrentDist = THREE.MathUtils.lerp(this._tpCurrentDist, targetDist, Math.min(1, dt * 9.5));
+      }
+      const armDir = new THREE.Vector3().subVectors(desiredEnd, safeShoulder);
+      const armLen = armDir.length();
+      if (armLen > 0.001) {
+        this._tpDesired.copy(safeShoulder).addScaledVector(armDir.divideScalar(armLen), Math.min(armLen, this._tpCurrentDist));
+      } else {
+        this._tpDesired.copy(safeShoulder);
+      }
+      const finalMinY = Math.max(0.38, this._getSupportHeight(this._tpDesired.x, this._tpDesired.z, this._tpDesired.y) + 0.36);
+      if (this._tpDesired.y < finalMinY) this._tpDesired.y = finalMinY;
+
+      this.camera.position.set(this._tpDesired.x + sx * 0.4, this._tpDesired.y + sy * 0.4, this._tpDesired.z);
     } else {
       this.camera.position.set(this.pos.x + sx, this.pos.y + this.eyeHeight + bobY - dip + sy, this.pos.z);
     }

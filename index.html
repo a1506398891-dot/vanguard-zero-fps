@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>墨影先锋 | VANGUARD ZERO · 水墨丹青 3D 射击</title>
-  <meta name="description" content="墨影先锋（VANGUARD ZERO）—— 宋风青绿水墨丹青 3D 第一人称射击网页游戏。Blender 5.3 精铸六大国风兵器与六尊机关神兽、实时焦墨勾线、四象灵符肉鸽、双三阶段神兽首领与五声国风配乐，打开浏览器即刻畅玩！" />
+  <meta name="description" content="墨影先锋（VANGUARD ZERO）—— 宋风青绿水墨丹青 3D 动作射击网页游戏。Blender 5.3 精铸六大国风兵器、七尊机关神兽、三位三阶段四象首领（饕餮/玄武/朱雀）与精雕墨影侠客，实时焦墨勾线与第一/第三人称双视角，打开浏览器即刻畅玩！" />
   <meta property="og:type" content="website" />
   <meta property="og:title" content="墨影先锋 | VANGUARD ZERO · 水墨丹青 3D 射击" />
   <meta property="og:description" content="宋风青绿水墨 × Blender 5.3 × Three.js WebGL2 实时焦墨勾线 3D 射击游戏，打开浏览器即刻挥毫入阵！" />
@@ -38,46 +38,56 @@
     </div>
   </div>
 
-  <!-- 2. 主菜单（三境山水地图 + 三档难度 + 存档继续 + 兵器谱/设置/风云榜） -->
+  <!-- 2. 主菜单（极简留白宋风卷首：三境山水 + 阵法难度紧凑选单 + 安全残卷续战） -->
   <div id="menu-screen" class="overlay-screen hidden">
     <div class="menu-layout">
       <div class="menu-hero glass-card">
-        <div>
-          <div class="brand-badge">宋风青绿水墨 · 焦墨勾线 · 六大国风兵器 · 六尊机关神兽 · 四象灵符 · 三境山水</div>
-          <div class="title-seal-row">
-            <h1 class="hero-title">墨影先锋</h1>
-            <span class="seal-stamp large">墨影</span>
-            <span class="hero-en">VANGUARD ZERO</span>
+        <div class="menu-head-bar">
+          <div>
+            <div class="title-seal-row">
+              <h1 class="hero-title">墨影先锋</h1>
+              <span class="seal-stamp large">墨影</span>
+              <span class="hero-en">VANGUARD ZERO</span>
+            </div>
+            <p class="hero-sub">宋风青绿水墨 · 六兵七兽三首领 · 第一/第三人称双视角</p>
           </div>
-          <p class="hero-sub">实时法线焦墨勾线 · 折臂硬直 / 残墨慢动作 / 波间工坊淬炼 / 五声国风音效</p>
-
-          <div class="section-label">择一境山水入阵</div>
-          <div id="map-selector" class="map-grid"></div>
-
-          <div class="section-label">择一局阵法模式</div>
-          <div id="mode-selector" class="mode-grid"></div>
-
-          <div class="section-label">择一阵锋芒难度</div>
-          <div id="diff-selector" class="diff-grid"></div>
+          <div class="menu-best-pill">
+            <span>最高战绩</span>
+            <strong id="best-score-val" class="accent">0</strong>
+          </div>
         </div>
+
+        <div class="section-label">择一境山水</div>
+        <div id="map-selector" class="map-grid"></div>
+
+        <div class="menu-config-split">
+          <div class="menu-config-col">
+            <div class="section-label">阵法模式</div>
+            <div id="mode-selector" class="mode-grid compact"></div>
+          </div>
+          <div class="menu-config-col diff-col">
+            <div class="section-label">锋芒难度</div>
+            <div id="diff-selector" class="diff-grid compact"></div>
+          </div>
+        </div>
+        <div id="menu-selection-summary" class="menu-selection-summary"></div>
 
         <div class="menu-footer">
           <div class="menu-actions">
             <div class="menu-primary-row">
-              <button id="btn-play" class="btn-primary">挥毫入阵 · 开始新战局</button>
-              <button id="btn-open-mp" class="btn-accent mp-entry-btn">结伴联机 · 房号直连 (P2P)</button>
+              <button id="btn-play" class="btn-primary">挥毫入阵</button>
+              <button id="btn-open-mp" class="btn-accent mp-entry-btn">结伴联机 (P2P)</button>
             </div>
-            <button id="btn-continue" class="btn-accent hidden">续写残卷 · 继续上次进度</button>
+            <div id="continue-row" class="continue-row hidden">
+              <button id="btn-continue" class="btn-accent hidden">续写残卷 · 继续上次进度</button>
+              <button id="btn-discard-save" class="btn-ghost discard-save-btn" title="放弃当前残卷进度">放弃残卷</button>
+            </div>
             <div class="menu-sub-actions four-col">
-              <button id="btn-armory" class="btn-secondary">兵器谱与水墨画廊</button>
-              <button id="btn-open-achievements" class="btn-secondary">成就与丹青涂装 (0/38)</button>
-              <button id="btn-open-settings" class="btn-secondary">笔墨画质 / 天时 / 按键</button>
+              <button id="btn-armory" class="btn-secondary">兵器人物谱 (14)</button>
+              <button id="btn-open-achievements" class="btn-secondary">成就与涂装 (0/42)</button>
+              <button id="btn-open-settings" class="btn-secondary">画质 / 触控 / 按键</button>
               <button id="btn-open-leaderboard" class="btn-secondary">战绩风云榜</button>
             </div>
-          </div>
-          <div class="best-strip">
-            <span>最高战绩：<strong id="best-score-val" class="accent">0</strong></span>
-            <span class="muted">左键击发 · 右键开镜/陌刀格挡 · E 瞬步 · F 兵锋秘式 · Q 绝技 · T 切换人称 · 1~6 切兵</span>
           </div>
         </div>
       </div>
@@ -238,6 +248,14 @@
             <label for="toggle-no-shake">关闭屏幕晃动与步态起伏（减轻 3D 眩晕）</label>
             <input id="toggle-no-shake" type="checkbox" />
           </div>
+          <div class="setting-row">
+            <label for="touch-controls-select">手机 / 平板触控虚拟按键</label>
+            <select id="touch-controls-select">
+              <option value="auto">自动探测（手机/平板自动显示，电脑隐藏）</option>
+              <option value="on">始终显示触控虚拟摇杆与动作键</option>
+              <option value="off">始终关闭触控按键</option>
+            </select>
+          </div>
 
           <h3 style="margin-top: 12px;">存档备份与迁移（JSON）</h3>
           <div class="save-io-row">
@@ -245,7 +263,7 @@
             <button id="btn-import-save" class="btn-secondary">导入 JSON 存档恢复</button>
             <input id="input-import-save" type="file" accept=".json,application/json" class="hidden" />
           </div>
-          <div id="save-io-status" class="save-io-status">可随时备份全部设置、38 项成就、武器涂装与风云榜战绩。</div>
+          <div id="save-io-status" class="save-io-status">可随时备份全部设置、42 项成就、侠客兵器涂装与风云榜战绩。</div>
 
           <h3 style="margin-top: 14px;">按键自定义（点击键帽后按新键）</h3>
           <div id="keybind-list" class="keybind-list"></div>
@@ -334,7 +352,7 @@
             <div class="setting-row">
               <label for="mp-create-mode">联机玩法模式</label>
               <select id="mp-create-mode">
-                <option value="coop">合作共斗（2~4 人并肩共斩机关神兽 & 双首领）</option>
+                <option value="coop">合作共斗（2~4 人并肩共斩机关神兽 & 三首领）</option>
                 <option value="pvp">墨影演武对决（1v1 / 混战 PvP · 率先 10 斩胜）</option>
               </select>
             </div>
@@ -432,8 +450,8 @@
         </div>
       </div>
       <div id="armory-gallery-body" class="gallery-grid hidden">
-        <figure><img src="./assets/renders/showcase_weapons.webp" alt="四兵器陈列" /><figcaption>四把乌木青铜错金国风兵器 · 水墨光追</figcaption></figure>
-        <figure><img src="./assets/renders/showcase_enemies.webp" alt="五神兽阵图" /><figcaption>五尊宋风机关神兽全阵 · 水墨光追</figcaption></figure>
+        <figure><img src="./assets/renders/showcase_weapons.webp" alt="国风兵器典藏" /><figcaption>乌木青铜错金国风兵器典藏 · 水墨光追</figcaption></figure>
+        <figure><img src="./assets/renders/showcase_enemies.webp" alt="宋风神兽阵图" /><figcaption>宋风机关神兽群像阵图 · 水墨光追</figcaption></figure>
         <figure><img src="./assets/renders/showcase_rifle.webp" alt="墨锋连铳特写" /><figcaption>墨锋 · 青瓷机关连铳特写 · 水墨光追</figcaption></figure>
         <figure><img src="./assets/renders/showcase_arena.webp" alt="云海墨山" /><figcaption>第一境：云海墨山 · 宋风演武场</figcaption></figure>
         <figure><img src="./assets/renders/showcase_foundry.webp" alt="赤壁熔金" /><figcaption>第二境：赤壁熔金 · 冶铁古坊</figcaption></figure>
@@ -622,6 +640,27 @@
         <span id="ammo-res" class="ammo-res">/ 160</span>
       </div>
     </div>
+
+    <!-- 移动端 / 触控屏虚拟摇杆与动作键层（触控设备自动显示，电脑默认隐藏） -->
+    <div id="touch-controls" class="touch-controls hidden">
+      <div id="touch-look-zone" class="touch-look-zone" aria-label="滑动瞄准"></div>
+      <div id="touch-joy-zone" class="touch-joy-zone" aria-label="移动摇杆">
+        <div class="touch-joy-ring"></div>
+        <div id="touch-joy-knob" class="touch-joy-knob"></div>
+      </div>
+      <button id="touch-btn-pause" class="touch-btn mini top-pause" type="button" aria-label="暂停">‖</button>
+      <div class="touch-action-cluster">
+        <button id="touch-btn-ads" class="touch-btn sub" type="button">镜/挡</button>
+        <button id="touch-btn-jump" class="touch-btn sub" type="button">跃</button>
+        <button id="touch-btn-reload" class="touch-btn sub" type="button">装填</button>
+        <button id="touch-btn-weapon" class="touch-btn sub" type="button">切兵</button>
+        <button id="touch-btn-dash" class="touch-btn skill" type="button">瞬步</button>
+        <button id="touch-btn-art" class="touch-btn skill art" type="button">秘式</button>
+        <button id="touch-btn-ult" class="touch-btn skill ult" type="button">绝技</button>
+        <button id="touch-btn-view" class="touch-btn sub" type="button">视角</button>
+        <button id="touch-btn-fire" class="touch-btn fire" type="button">击发</button>
+      </div>
+    </div>
   </div>
 
   <!-- 8. 暂停画卷 -->
@@ -629,7 +668,8 @@
     <div class="glass-card modal-card">
       <div class="brand-badge">暂歇笔锋 · PAUSED</div>
       <h2>演武暂歇</h2>
-      <p>随时可调校水墨预设、准星丹青、灵敏度与按键，点「继续破阵」重锁视角。</p>
+      <p>随时可调校水墨预设、准星丹青、触控开关与按键，点「继续破阵」重锁视角。</p>
+      <div class="pause-key-hint">键位速览：左键击发 · 右键开镜/陌刀格挡 · 1~6 切六兵 · R 装弹 · E 墨影瞬步 · F 兵锋秘式 · Q 泼墨江山 · T 切换双视角</div>
       <div class="modal-actions">
         <button id="btn-resume" class="btn-primary">继续破阵</button>
         <button id="btn-pause-settings" class="btn-secondary">水墨画质 / 准星 / 按键设置</button>

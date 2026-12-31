@@ -73,7 +73,7 @@ export const GAME_MODES = {
     id: "endless",
     name: "无尽演武",
     badge: "经典波次",
-    desc: "波次递增 + 每 3 波饕餮/玄武双首领 + 四象灵符 + 工坊淬炼",
+    desc: "波次递增 + 饕餮 / 玄武 / 朱雀三首领轮临 + 四象灵符 + 工坊淬炼",
   },
   censer: {
     id: "censer",
@@ -97,7 +97,7 @@ export const GAME_MODES = {
     id: "practice",
     name: "演武靶场",
     badge: "自由试兵",
-    desc: "免伤无限备弹自由试六兵，实时测算 DPS，按 H 轮召饕餮 / 玄武",
+    desc: "免伤无限备弹试六兵、测 DPS，按 H 轮召饕餮 / 玄武 / 朱雀（不覆盖残卷存档）",
   },
 };
 
@@ -324,6 +324,7 @@ export const DEFAULT_SETTINGS = {
   colorblindMode: false, // 无障碍色弱友好模式（朱砂红 -> 高对比琥珀橙）
   audioSubtitles: false, // 无障碍音效方向字幕
   disableScreenShake: false, // 无障碍关闭屏幕晃动与步态起伏
+  touchControls: "auto", // 移动端触控按键显示策略：auto（自动探测） | on（始终显示） | off（关闭）
   crosshairStyle: "cross", // cross | dot | circle | tactical
   crosshairColor: "#c92820", // 朱砂红，在浅色宣纸与暗部均清晰醒目
   tutorialDone: false,

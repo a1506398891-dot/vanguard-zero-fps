@@ -13,6 +13,17 @@ export class GameLoop {
     this.slowMoScale = 1.0;
     this.lastScopeBlend = 0;
     this._running = false;
+    this._bgDirty = true;
+    this._bgResetCamera = true;
+    this.worldRenderCount = 0;
+
+    window.addEventListener("resize", () => this.requestBackgroundRender(this.game.mode === "menu"));
+  }
+
+  /** 请求在非战斗态按需重绘 1 帧 3D 山水背景（切图/调画质/resize 时触发，其余时刻 0 耗电） */
+  requestBackgroundRender(resetMenuCamera = false) {
+    this._bgDirty = true;
+    if (resetMenuCamera) this._bgResetCamera = true;
   }
 
   start() {
@@ -136,6 +147,7 @@ export class GameLoop {
       const hpRatio = g.player.health / Math.max(1, g.player.maxHealth);
       const lowHpBlend = hpRatio < 0.45 ? THREE.MathUtils.clamp((0.45 - hpRatio) / 0.45, 0, 1) : 0;
       g.pipeline.render(realDt, this.elapsed, scopeBlend, g.player.isSprinting, slowMoBlend, lowHpBlend);
+      this.worldRenderCount++;
       g.pipeline.weaponPass.enabled = true;
     } else if (g.mode === "armory") {
       g.localHero?.setVisible(false);
@@ -143,23 +155,31 @@ export class GameLoop {
       g.achievements?.update(realDt);
       g.armory.render(realDt);
     } else if (g.mode !== "loading") {
-      // 卷首/暂停/商店/设置界面背后的实时宋风山水环绕镜头与柔和配乐衰减
+      // 菜单 / 暂停 / 工坊 / 设置 / 成就 / 风云榜 / 结算界面：
+      // 彻底停用持续 3D 空转渲染（省电降温 0 GPU 占用），仅在切图/调画质/resize 时按需重绘 1 帧！
       const ducked = g.mode === "paused" || g.mode === "shop";
       g.sound.setMusicState(ducked ? g.sound.musicState : "explore", ducked);
-      this.elapsed += realDt;
-      const ang = this.elapsed * 0.14;
-      g.pipeline.camera.position.set(
-        Math.sin(ang) * 23,
-        8.8 + Math.sin(this.elapsed * 0.4) * 1.4,
-        Math.cos(ang) * 23
-      );
-      g.pipeline.camera.lookAt(0, 3.6, 0);
-      g.pipeline.weaponPass.enabled = false;
-      g.particles.update(realDt);
-      g.weather?.update(realDt);
       g.achievements?.update(realDt);
-      g.pipeline.render(realDt, this.elapsed, 0, false, 0);
-      g.pipeline.weaponPass.enabled = true;
+      if (this._bgDirty) {
+        this._bgDirty = false;
+        const isMenuLike =
+          g.mode === "menu" ||
+          g.mode === "settings" ||
+          g.mode === "leaderboard" ||
+          g.mode === "achievements" ||
+          g.mode === "multiplayer";
+        if (this._bgResetCamera && isMenuLike) {
+          this._bgResetCamera = false;
+          // 定格黄金山水画卷机位（正面远眺宋风主阁与层峦，零空转且三境构图一眼可辨）
+          g.pipeline.camera.position.set(14.5, 9.2, 20.5);
+          g.pipeline.camera.lookAt(0, 3.6, 0);
+        }
+        const prevWp = g.pipeline.weaponPass.enabled;
+        if (isMenuLike) g.pipeline.weaponPass.enabled = false;
+        g.pipeline.render(0.016, this.elapsed, 0, false, 0);
+        this.worldRenderCount++;
+        g.pipeline.weaponPass.enabled = prevWp;
+      }
     }
   }
 }

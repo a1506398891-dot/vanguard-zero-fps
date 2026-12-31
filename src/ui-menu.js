@@ -54,6 +54,10 @@ export class MenuUIController {
     document.body.classList.toggle("in-overlay", newMode !== "playing");
     if (g.player) g.player.playing = newMode === "playing";
     if (g.armory) g.armory.active = newMode === "armory";
+    g.touchControls?.syncVisibility?.();
+    if (newMode === "menu") {
+      g.loop?.requestBackgroundRender?.(true);
+    }
   }
 
   /** 初始化 3D 兵器谱检视台与侧边栏列表 */
@@ -254,7 +258,10 @@ export class MenuUIController {
     setVal("crosshair-style", s.crosshairStyle);
     setVal("crosshair-color", s.crosshairColor);
     setVal("weather-select", s.selectedWeather || "auto");
+    setVal("touch-controls-select", s.touchControls || "auto");
     setVal("armory-skin-select", validSkin);
+    g.touchControls?.syncVisibility?.();
+    g.loop?.requestBackgroundRender?.(g.mode === "menu");
 
     const setChk = (id, v) => {
       const el = document.getElementById(id);
@@ -309,7 +316,7 @@ export class MenuUIController {
   refreshMenuCards() {
     const g = this.game;
 
-    // 1. 地图选择卡片
+    // 1. 地图选择卡片（精简仅保留境名，突出山水图览与呼吸感）
     const mapWrap = document.getElementById("map-selector");
     if (mapWrap) {
       mapWrap.innerHTML = "";
@@ -321,7 +328,6 @@ export class MenuUIController {
           <img src="${m.thumbUrl}" alt="${m.name}" onerror="this.style.opacity='0.15'" />
           <div class="map-card-info">
             <strong>${m.name}</strong>
-            <span>${m.subtitle}</span>
           </div>
         `;
         card.addEventListener("click", async () => {
@@ -336,7 +342,15 @@ export class MenuUIController {
       }
     }
 
-    // 2. 关卡目标模式选择（无尽演武 / 守护香炉 / 限时破阵 / 狙击试炼）
+    const updateSelectionSummary = () => {
+      const sumEl = document.getElementById("menu-selection-summary");
+      if (!sumEl) return;
+      const gm = GAME_MODES[g.activeModeId] || GAME_MODES.endless;
+      const df = DIFFICULTIES[g.activeDifficultyId] || DIFFICULTIES.elite;
+      sumEl.innerHTML = `<span class="sum-pill">${gm.name}</span><span>${gm.desc}</span><span class="sum-sep">·</span><strong>${df.name}</strong><span class="muted">${df.desc}</span>`;
+    };
+
+    // 2. 关卡目标模式紧凑胶囊选择
     const modeWrap = document.getElementById("mode-selector");
     if (modeWrap) {
       modeWrap.innerHTML = "";
@@ -344,22 +358,21 @@ export class MenuUIController {
         const btn = document.createElement("button");
         btn.className = `mode-btn ${g.activeModeId === gm.id ? "active" : ""}`;
         btn.dataset.modeId = gm.id;
-        btn.innerHTML = `
-          <div class="mode-btn-top"><strong>${gm.name}</strong><span class="mode-tag">${gm.badge}</span></div>
-          <span>${gm.desc}</span>
-        `;
+        btn.title = gm.desc;
+        btn.innerHTML = `<strong>${gm.name}</strong><span class="mode-tag">${gm.badge}</span>`;
         btn.addEventListener("click", () => {
           g.activeModeId = gm.id;
           g.settings.selectedMode = gm.id;
           saveSettings(g.settings);
           modeWrap.querySelectorAll(".mode-btn").forEach((b) => b.classList.remove("active"));
           btn.classList.add("active");
+          updateSelectionSummary();
         });
         modeWrap.appendChild(btn);
       }
     }
 
-    // 3. 难度选择
+    // 3. 难度紧凑胶囊选择
     const diffWrap = document.getElementById("diff-selector");
     if (diffWrap) {
       diffWrap.innerHTML = "";
@@ -367,28 +380,35 @@ export class MenuUIController {
         const btn = document.createElement("button");
         btn.className = `diff-btn ${g.activeDifficultyId === d.id ? "active" : ""}`;
         btn.dataset.diffId = d.id;
-        btn.innerHTML = `<strong>${d.name}</strong><span>${d.desc}</span>`;
+        btn.title = d.desc;
+        btn.innerHTML = `<strong>${d.name}</strong>`;
         btn.addEventListener("click", () => {
           g.activeDifficultyId = d.id;
           g.settings.selectedDifficulty = d.id;
           saveSettings(g.settings);
           diffWrap.querySelectorAll(".diff-btn").forEach((b) => b.classList.remove("active"));
           btn.classList.add("active");
+          updateSelectionSummary();
         });
         diffWrap.appendChild(btn);
       }
     }
+    updateSelectionSummary();
 
-    // 3. 检测是否有未完成进度存档
+    // 4. 检测是否有未完成进度存档（支持一键续战或主动放弃，进靶场练枪永不丢档）
     const saved = loadRunProgress();
+    const contRow = document.getElementById("continue-row");
     const btnCont = document.getElementById("btn-continue");
     if (btnCont) {
       if (saved && saved.wave >= 1) {
         const mapName = MAPS[saved.mapId]?.name || "云海墨山";
-        const diffName = DIFFICULTIES[saved.difficultyId]?.name || "剑影精英";
+        const diffName = DIFFICULTIES[saved.difficultyId]?.name || "剑影争锋";
+        const modeName = GAME_MODES[saved.modeId]?.name || "无尽演武";
+        contRow?.classList.remove("hidden");
         btnCont.classList.remove("hidden");
-        btnCont.textContent = `继续上次进度（${mapName} · ${diffName} · 第 ${saved.wave + 1} 波）`;
+        btnCont.textContent = `续写残卷（${modeName} · ${mapName.split(" · ")[0]} · ${diffName} · 第 ${saved.wave + 1} 波）`;
       } else {
+        contRow?.classList.add("hidden");
         btnCont.classList.add("hidden");
       }
     }
@@ -399,7 +419,7 @@ export class MenuUIController {
     if (el) el.textContent = best.toLocaleString();
     const achBtn = document.getElementById("btn-open-achievements");
     if (achBtn && g.achievements) {
-      achBtn.textContent = `成就与丹青涂装 (${g.achievements.getUnlockedCount()}/${ACHIEVEMENT_DEFS.length})`;
+      achBtn.textContent = `成就与涂装 (${g.achievements.getUnlockedCount()}/${ACHIEVEMENT_DEFS.length})`;
     }
   }
 
@@ -500,6 +520,7 @@ export class MenuUIController {
     document.getElementById("btn-mp-start")?.addEventListener("click", () => g.mp?.hostStartMatch());
     document.getElementById("btn-mp-leave")?.addEventListener("click", () => g.mp?.leaveRoom());
     document.getElementById("btn-continue").addEventListener("click", () => g.continueSavedMatch());
+    document.getElementById("btn-discard-save")?.addEventListener("click", () => g.discardSavedRun());
     document.getElementById("btn-armory").addEventListener("click", () => this.openArmory());
     document.getElementById("btn-close-armory").addEventListener("click", () => this.setMode("menu"));
     document.getElementById("btn-open-settings").addEventListener("click", () => this.openSettings("menu"));
@@ -647,6 +668,12 @@ export class MenuUIController {
       g.settings.selectedWeather = e.target.value;
       saveSettings(g.settings);
       g.weather?.applyWeather(e.target.value, g.activeMapId, g.arenaRoot);
+      g.loop?.requestBackgroundRender?.(g.mode === "menu");
+    });
+    document.getElementById("touch-controls-select")?.addEventListener("change", (e) => {
+      g.settings.touchControls = e.target.value;
+      saveSettings(g.settings);
+      g.touchControls?.syncVisibility?.();
     });
     // 无障碍开关绑定
     document.getElementById("toggle-colorblind")?.addEventListener("change", (e) => {
@@ -698,11 +725,11 @@ export class MenuUIController {
     });
     document.getElementById("btn-replay-tutorial")?.addEventListener("click", () => g.tutorial.replay());
 
-    // PointerLock 状态联动
+    // PointerLock 状态联动（触控模式免受无指针锁误暂停干扰）
     document.addEventListener("pointerlockchange", () => {
       const locked = document.pointerLockElement === g.canvas;
       if (g.player) g.player.locked = locked;
-      if (!locked && g.mode === "playing" && g._hadPointerLock) {
+      if (!locked && g.mode === "playing" && g._hadPointerLock && !g.touchControls?.enabled) {
         g._hadPointerLock = false;
         this.setMode("paused");
       } else if (locked) {
@@ -711,7 +738,7 @@ export class MenuUIController {
     });
 
     g.canvas.addEventListener("mousedown", () => {
-      if (g.mode === "playing" && document.pointerLockElement !== g.canvas) {
+      if (g.mode === "playing" && document.pointerLockElement !== g.canvas && !g.touchControls?.enabled) {
         g.tryPointerLock();
       }
     });

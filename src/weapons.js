@@ -329,6 +329,7 @@ export class WeaponManager {
     this.deflectWindow = 0;
     this.guardBlend = 0;
     this.triggerLatch = false;
+    this._lastConsumedTap = 0;
 
     this.kickZ = 0;
     this.kickPitch = 0;
@@ -830,12 +831,18 @@ export class WeaponManager {
       modelInfo.pumpNode.position.copy(modelInfo.pumpOrigPos);
     }
 
-    // 射击触发检测
-    if (!player.mouseDown) {
+    // 射击触发检测（结合输入点击缓冲：同帧按下并松开或略早于冷却结束的快速点射 100% 必发、零漏弹！）
+    const tapCount = player.fireTapCount || 0;
+    const hasFreshTap = tapCount !== this._lastConsumedTap && (player.fireBufferTimer || 0) > 0;
+    if (!player.mouseDown && !hasFreshTap) {
       this.triggerLatch = false;
     }
-    const wantsFire = player.mouseDown && (cfg.auto || !this.triggerLatch);
+    const wantsFire = cfg.auto
+      ? player.mouseDown || hasFreshTap
+      : hasFreshTap || (player.mouseDown && !this.triggerLatch);
     if (wantsFire && !this.reloading && this.fireCooldown <= 0 && player.alive) {
+      this._lastConsumedTap = tapCount;
+      player.fireBufferTimer = 0;
       if (st.ammo > 0) {
         this._fire(player, renderPipeline, onFireCallback);
         if (!cfg.auto) this.triggerLatch = true;

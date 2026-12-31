@@ -2,7 +2,7 @@ import { formatKeyCode, saveSettings } from "./config.js";
 
 /**
  * 演武新手引导控制器
- * 负责 3 阶段交互引导（战术机动 -> 破心崩甲 -> 四兵切换）、进度检测与持久化
+ * 负责 3 阶段交互引导（身法机动与双视角 -> 破心崩甲与兵锋绝技 -> 六兵切换与三首领）、进度检测与持久化
  */
 export class TutorialController {
   constructor(game) {
@@ -48,7 +48,7 @@ export class TutorialController {
     this.track.switched = true;
   }
 
-  /** 根据当前绑定键位动态刷新引导宣笺文字 */
+  /** 根据当前绑定键位动态刷新引导宣笺文字（完整同步六兵器、身法秘式、三首领与双视角） */
   refreshUI() {
     if (this.stage >= 4) {
       this.game.hud.setTutorial("", "", false);
@@ -57,16 +57,16 @@ export class TutorialController {
     const km = this.game.settings.keys;
     const steps = [
       [
-        "演武引导 1 / 3 · 战术机动",
-        `按 <kbd>${formatKeyCode(km.forward)}${formatKeyCode(km.left)}${formatKeyCode(km.backward)}${formatKeyCode(km.right)}</kbd> 移动，按 <kbd>${formatKeyCode(km.jump)}</kbd> 跳跃并沿斜坡登上高台掩体`,
+        "演武引导 1 / 3 · 身法机动与双视角",
+        `按 <kbd>${formatKeyCode(km.forward)}${formatKeyCode(km.left)}${formatKeyCode(km.backward)}${formatKeyCode(km.right)}</kbd> 移动、<kbd>${formatKeyCode(km.jump)}</kbd> 跃上高台；按 <kbd>${formatKeyCode(km.dash)}</kbd> 施展<strong>墨影瞬步</strong>无敌闪避，按 <kbd>${formatKeyCode(km.toggleCamera)}</kbd> 切换第一/第三人称侠客视角！`,
       ],
       [
-        "演武引导 2 / 3 · 破心崩甲",
-        `左键击发、右键开镜；瞄准神兽朱砂核心/蛊鼎可造成 <strong>2.2× 破心暴击</strong>，击崩机关双臂更有额外战功！`,
+        "演武引导 2 / 3 · 破心崩甲与绝技",
+        `左键击发、右键开镜/陌刀格挡；瞄准神兽朱砂核心享 <strong>2.2× 破心暴击</strong>，按 <kbd>${formatKeyCode(km.weaponArt)}</kbd> 释放六兵专属<strong>兵锋秘式</strong>，满气按 <kbd>${formatKeyCode(km.ult)}</kbd> 施展泼墨江山！`,
       ],
       [
-        "演武引导 3 / 3 · 四兵切换",
-        `按 <kbd>${formatKeyCode(km.weapon1)}</kbd>墨锋 <kbd>${formatKeyCode(km.weapon2)}</kbd>破云 <kbd>${formatKeyCode(km.weapon3)}</kbd>碎玉 <kbd>${formatKeyCode(km.weapon4)}</kbd>惊雷 或滚轮切换；清波后自动开启工坊淬炼！`,
+        "演武引导 3 / 3 · 六兵切换与三首领",
+        `按 <kbd>${formatKeyCode(km.weapon1)}</kbd>墨锋 <kbd>${formatKeyCode(km.weapon2)}</kbd>破云 <kbd>${formatKeyCode(km.weapon3)}</kbd>碎玉 <kbd>${formatKeyCode(km.weapon4)}</kbd>惊雷 <kbd>${formatKeyCode(km.weapon5)}</kbd>陌刀(弹反) <kbd>${formatKeyCode(km.weapon6)}</kbd>连弩(穿透) 或滚轮切换；每 3 波轮临饕餮/玄武/朱雀三首领！`,
       ],
     ];
     const [title, desc] = steps[this.stage] || steps[0];

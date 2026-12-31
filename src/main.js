@@ -30,6 +30,9 @@ import { CourtyardHazardSystem } from "./hazards.js";
 import { MultiplayerController } from "./multiplayer.js";
 import { StyleRankSystem } from "./style-rank.js";
 import { LocalHeroController } from "./hero-avatar.js";
+import { TouchControlsController } from "./touch-controls.js";
+
+const RESUMABLE_MODES = new Set(["endless", "censer"]);
 
 /**
  * 墨影先锋 VANGUARD ZERO — 主引擎装配与资产调度入口
@@ -61,6 +64,8 @@ class VanguardZeroGame {
 
     this.mode = "loading"; // loading | menu | playing | paused | shop | armory | settings | leaderboard | gameover
     this._hadPointerLock = false;
+    this.isResumedRun = false;
+    this.bootLoadMs = 0;
 
     this.models = {};
     this.mapCache = new Map(); // mapId -> { mesh, colliders }
@@ -101,6 +106,7 @@ class VanguardZeroGame {
     this.tutorial = new TutorialController(this);
     this.shop = new ShopController(this);
     this.ui = new MenuUIController(this);
+    this.touchControls = new TouchControlsController(this);
     this.combat = new CombatSystem(this);
     this.loop = new GameLoop(this);
 
@@ -117,11 +123,11 @@ class VanguardZeroGame {
     };
 
     try {
-      setProgress(10, "正在加载 Blender Cycles 360° HDRI 天空光照...");
+      const bootStart = performance.now();
+      setProgress(8, "正在并行加载天空光照、首境地图与 17 件精雕资产...");
       const initMap = MAPS[this.activeMapId] || MAPS.arena;
-      await this.pipeline.loadBlenderHDRI(initMap.skyUrl);
 
-      // 加载核心国风兵器、神兽机关敌军与国风补给 GLB
+      // 17 件核心国风兵器、神兽机关敌军、侠客本尊与国风补给 GLB
       const assetList = [
         ["rifle", "./assets/models/weapon_rifle.glb", "墨锋 · 青瓷机关连铳", true],
         ["railgun", "./assets/models/weapon_railgun.glb", "破云 · 错金雷火神臂炮", true],
@@ -142,44 +148,60 @@ class VanguardZeroGame {
         ["player_arms_fp", "./assets/models/player_arms_fp.glb", "墨影侠客 · 第一人称双手护腕", false],
       ];
 
-      for (let i = 0; i < assetList.length; i++) {
-        const [key, url, label, required] = assetList[i];
-        setProgress(15 + Math.round(((i + 1) / assetList.length) * 58), `正在加载 Blender 资产: ${label}...`);
-        try {
-          const gltf = await this.loader.loadAsync(url);
-          this.models[key] = gltf.scene;
-        } catch (err) {
-          if (required) throw err;
-          console.warn(`[ASSET] Optional asset ${url} fallback:`, err.message);
-          this.models[key] =
-            key === "shotgun"
-              ? this.models.rifle
-              : key === "rocket"
-                ? this.models.railgun
-                : key === "xuanwu" || key === "zhuque"
-                  ? this.models.boss
-                  : key === "crawler"
-                    ? this.models.drone
-                    : this.models.mech;
-        }
-      }
+      // 6 路并发工作池加速加载全部 17 件 GLB + 同步并行拉取首图 HDRI 与地图资产
+      const totalTasks = assetList.length + 2;
+      let doneTasks = 0;
+      const bump = (label) => {
+        doneTasks++;
+        setProgress(10 + Math.round((doneTasks / totalTasks) * 78), `并行装载 (${doneTasks}/${totalTasks})：${label}`);
+      };
 
-      setProgress(78, `正在加载地图与精准碰撞网格: ${initMap.name}...`);
+      const hdriPromise = this.pipeline.loadBlenderHDRI(initMap.skyUrl).then(() => bump("山水 360° HDRI"));
+      const mapPreloadPromise = this._preloadMapEntry(initMap).then(() => bump(initMap.name));
+
+      const queue = [...assetList];
+      const concurrency = 6;
+      const workers = Array.from({ length: concurrency }, async () => {
+        while (queue.length > 0) {
+          const [key, url, label, required] = queue.shift();
+          try {
+            const gltf = await this.loader.loadAsync(url);
+            this.models[key] = gltf.scene;
+          } catch (err) {
+            if (required) throw err;
+            console.warn(`[ASSET] Optional asset ${url} fallback:`, err.message);
+            this.models[key] = null;
+          }
+          bump(label);
+        }
+      });
+
+      await Promise.all([hdriPromise, mapPreloadPromise, ...workers]);
+      // 可选资产失败回退补齐（确保并行完毕后核心引用已就绪）
+      if (!this.models.shotgun) this.models.shotgun = this.models.rifle;
+      if (!this.models.rocket) this.models.rocket = this.models.railgun;
+      if (!this.models.xuanwu) this.models.xuanwu = this.models.boss;
+      if (!this.models.zhuque) this.models.zhuque = this.models.boss;
+      if (!this.models.crawler) this.models.crawler = this.models.drone;
+      if (!this.models.sniper) this.models.sniper = this.models.mech;
+
       await this.loadAndActivateMap(this.activeMapId);
 
-      setProgress(92, "正在预热全部 GPU 着色器、合批网格与对象池...");
+      setProgress(93, "正在预热全部 GPU 着色器、合批网格与对象池...");
       this._setupGameplay();
       this.ui.setupArmory();
       this.ui.applyAllSettings();
       this._prewarmShaders();
+      this.bootLoadMs = Math.round(performance.now() - bootStart);
 
-      setProgress(100, "加载完成");
+      setProgress(100, `装载完成（${(this.bootLoadMs / 1000).toFixed(2)}s）`);
       setTimeout(() => {
         document.getElementById("loading-screen").classList.add("hidden");
         this.ui.refreshMenuCards();
         this.setMode("menu");
+        this.loop.requestBackgroundRender(true);
         this.mp?.checkUrlInvite();
-      }, 240);
+      }, 180);
 
       this.loop.start();
     } catch (err) {
@@ -188,29 +210,32 @@ class VanguardZeroGame {
     }
   }
 
+  /** 单飞预载单张地图的网格与碰撞盒缓存（供启动并发预载与动态切图复用） */
+  async _preloadMapEntry(cfg) {
+    let entry = this.mapCache.get(cfg.id);
+    if (entry) return { entry, newlyLoaded: false };
+    let p = this.mapLoadPromises.get(cfg.id);
+    if (!p) {
+      p = Promise.all([fetch(cfg.collidersUrl), this.loader.loadAsync(cfg.modelUrl)]).then(async ([colResp, gltf]) => {
+        const colliders = await colResp.json();
+        const merged = this._mergeStaticGroupByMaterial(gltf.scene);
+        const loaded = { mesh: merged, colliders };
+        this.mapCache.set(cfg.id, loaded);
+        this.mapLoadPromises.delete(cfg.id);
+        return loaded;
+      });
+      this.mapLoadPromises.set(cfg.id, p);
+    }
+    entry = await p;
+    return { entry, newlyLoaded: true };
+  }
+
   /** 动态加载并切换 3 张宋风 Blender 地图（单飞防竞态缓存 + 首次切换即预编译着色器，首帧稳锁 240 FPS） */
   async loadAndActivateMap(mapId) {
     const cfg = MAPS[mapId] || MAPS.arena;
     this.activeMapId = cfg.id;
 
-    let entry = this.mapCache.get(cfg.id);
-    let newlyLoaded = false;
-    if (!entry) {
-      let p = this.mapLoadPromises.get(cfg.id);
-      if (!p) {
-        p = Promise.all([fetch(cfg.collidersUrl), this.loader.loadAsync(cfg.modelUrl)]).then(async ([colResp, gltf]) => {
-          const colliders = await colResp.json();
-          const merged = this._mergeStaticGroupByMaterial(gltf.scene);
-          const loaded = { mesh: merged, colliders };
-          this.mapCache.set(cfg.id, loaded);
-          this.mapLoadPromises.delete(cfg.id);
-          return loaded;
-        });
-        this.mapLoadPromises.set(cfg.id, p);
-      }
-      entry = await p;
-      newlyLoaded = true;
-    }
+    const { entry, newlyLoaded } = await this._preloadMapEntry(cfg);
 
     // 若加载期间用户又切去了其他地图，避免旧请求反向覆盖
     if (this.activeMapId !== cfg.id) return;
@@ -242,6 +267,8 @@ class VanguardZeroGame {
 
     if (this.player) this.player.setColliders(this.colliders);
     if (this.enemies) this.enemies.setColliders(this.colliders);
+    // 切换地图后立即按需刷新一帧背景，确保静默节能模式下菜单画面即时切换
+    this.loop?.requestBackgroundRender?.(this.mode === "menu");
   }
 
   /** 按材质合批静态地图网格，大幅降低 DrawCall */
@@ -427,15 +454,47 @@ class VanguardZeroGame {
       this.models.player_hero = this._mergeArticulatedModel(this.models.player_hero);
     }
     this.localHero = new LocalHeroController(this.pipeline.worldScene, this.models.player_hero, this.models);
-    this.player.cameraClipFn = (anchor, desired) => {
+    // 第三人称 5 射线近平面包络防穿墙裁剪 + 墙体内点兜底保护（贴墙/墙角/斜坡零穿模！）
+    this.player.cameraClipFn = (anchor, desired, camRight = null, camUp = null, pad = 0.26) => {
       const seg = new THREE.Vector3().subVectors(desired, anchor);
       const dist = seg.length();
-      if (dist < 0.05) return desired;
-      const hit = this.combat.raycastWorldAnalytical(anchor, seg.divideScalar(dist), dist + 0.35);
-      if (hit && hit.distance < dist) {
-        return anchor.clone().addScaledVector(seg, Math.max(0.55, hit.distance - 0.32));
+      if (dist < 0.04) return desired;
+      const dir = seg.clone().divideScalar(dist);
+
+      // 构造 5 条包络射线（中心 + 上/下/左/右偏移）避免相机近平面边缘扎进墙角
+      const offsets = [[0, 0]];
+      if (camRight && camUp && pad > 0.01) {
+        offsets.push([pad, 0], [-pad, 0], [0, pad * 0.85], [0, -pad * 0.85]);
       }
-      return desired;
+
+      let safeDist = dist;
+      const rayStart = new THREE.Vector3();
+      for (const [ox, oy] of offsets) {
+        rayStart.copy(anchor);
+        if (ox !== 0) rayStart.addScaledVector(camRight, ox);
+        if (oy !== 0) rayStart.addScaledVector(camUp, oy);
+        const hit = this.combat.raycastWorldAnalytical(rayStart, dir, dist + 0.42);
+        if (hit && hit.distance < dist + 0.36) {
+          safeDist = Math.min(safeDist, Math.max(0.18, hit.distance - 0.34));
+        }
+      }
+
+      const out = anchor.clone().addScaledVector(dir, Math.min(dist, safeDist));
+      // 最终点兜底检验：绝不允许相机坐标落入任何建筑/围墙 AABB 内部
+      const lim = (this.colliders?.arena_half || 36) - 0.42;
+      out.x = THREE.MathUtils.clamp(out.x, -lim, lim);
+      out.z = THREE.MathUtils.clamp(out.z, -lim, lim);
+      for (const b of this.colliders?.boxes || []) {
+        const m = 0.22;
+        if (
+          out.x > b.min[0] - m && out.x < b.max[0] + m &&
+          out.y > b.min[1] - m && out.y < b.max[1] + m &&
+          out.z > b.min[2] - m && out.z < b.max[2] + m
+        ) {
+          return anchor.clone().addScaledVector(dir, Math.max(0.15, Math.min(safeDist, 0.28)));
+        }
+      }
+      return out;
     };
 
     // 注册非实心特效组跳过焦墨法线勾线预通道，确保墨雾/弹道/枪口火光丝滑无黑框
@@ -466,6 +525,9 @@ class VanguardZeroGame {
   }
 
   saveCurrentRun(completedWave) {
+    // 仅无尽演武与守护香炉写入跨波次残卷存档，靶场/限时/狙击/联机绝不覆盖既有进度！
+    if (this.mp?.active || !RESUMABLE_MODES.has(this.activeModeId)) return;
+    this.isResumedRun = true;
     saveRunProgress({
       mapId: this.activeMapId,
       difficultyId: this.activeDifficultyId,
@@ -478,7 +540,16 @@ class VanguardZeroGame {
     });
   }
 
+  /** 仅允许玩家主动点击「放弃残卷」或续战残卷终局时清理存档 */
+  discardSavedRun() {
+    clearRunProgress();
+    this.isResumedRun = false;
+    this.ui?.refreshMenuCards?.();
+  }
+
   tryPointerLock() {
+    // 移动端触控模式下跳过无效 Pointer Lock 请求，避免系统提示与误暂停
+    if (this.touchControls?.enabled) return;
     try {
       const res = this.canvas.requestPointerLock?.();
       if (res && typeof res.catch === "function") res.catch(() => {});
@@ -488,7 +559,8 @@ class VanguardZeroGame {
   async startNewMatch() {
     if (this.mp?.active) this.mp.leaveRoom(true);
     this.sound.init();
-    clearRunProgress();
+    // 开新局或进演武靶场练枪时不再预先清空旧残卷进度！待新可续战局真正通关第 1 波后再安全覆盖
+    this.isResumedRun = false;
     await this.loadAndActivateMap(this.activeMapId);
     this.particles.reset();
     this.stats = {
@@ -531,6 +603,7 @@ class VanguardZeroGame {
     const saved = loadRunProgress();
     if (!saved) return this.startNewMatch();
     this.sound.init();
+    this.isResumedRun = true;
     this.activeMapId = saved.mapId || "arena";
     this.activeDifficultyId = saved.difficultyId || "elite";
     this.activeModeId = saved.modeId || "endless";
