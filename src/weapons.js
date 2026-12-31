@@ -525,7 +525,7 @@ export class WeaponManager {
       if (m.magNode) m.magNode.position.copy(m.magOrigPos);
       if (m.pumpNode) m.pumpNode.position.copy(m.pumpOrigPos);
     }
-    if (!silent) this.sound.playWeaponSwitch();
+    if (!silent) this.sound.playWeaponSwitch(id);
   }
 
   startReload() {
@@ -535,7 +535,7 @@ export class WeaponManager {
     if (st.ammo >= maxMag || st.reserve <= 0) return;
     this.reloading = true;
     this.reloadProgress = 0;
-    this.sound.playReload();
+    this.sound.playReload(this.currentId);
   }
 
   getWorldMuzzlePos(mainCamera) {
@@ -750,7 +750,7 @@ export class WeaponManager {
       this.slashTimer = this.slashDur;
       this.deflectWindow = 0.34;
       const isHeavy = this.slashCombo === 2;
-      this.sound.playBladeSlash(isHeavy);
+      this.sound.playBladeSlash(isHeavy, this.slashCombo);
       player.addShake(isHeavy ? 0.065 : 0.04, 0.12);
       if (onFireCallback) {
         onFireCallback(cfg, 0, Math.round(this.getDamage(this.currentId) * (isHeavy ? 1.35 : 1.0)));
@@ -788,7 +788,8 @@ export class WeaponManager {
       this.sound.playCrossbowShot();
       player.addShake(0.028, 0.09);
     } else {
-      this.sound.playRifleShot();
+      const maxMag = Math.max(1, this.getMagSize(this.currentId));
+      this.sound.playRifleShot(st.ammo / maxMag);
       renderPipeline.triggerChromaticPunch(0.0024);
     }
 

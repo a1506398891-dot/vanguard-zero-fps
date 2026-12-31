@@ -2,7 +2,7 @@
  * VANGUARD ZERO · 墨影 — Web Audio API 程序化国风配乐与战斗音效引擎
  * 支持：
  *  - 三段动态五声音阶国风配乐（探索：古琴+洞箫 / 交战：战鼓+滚拂+竹板 / 首领：双擂战鼓+编钟+高亢箫鸣）
- *  - 四兵器音效、折臂崩甲、破心玉磬、首领震地冲击波、成就解锁编钟与护盾碎裂声
+ *  - 六兵器专属开火/换弹/切兵音效、折臂崩甲、破心玉磬、首领震地冲击波、成就解锁编钟与护盾碎裂声
  */
 export class SoundEngine {
   constructor() {
@@ -10,6 +10,11 @@ export class SoundEngine {
     this.master = null;
     this.bgmGain = null;
     this.noiseBuffer = null;
+    this.crackBuffer = null;
+    this.sfxDry = null;
+    this.sfxPunch = null;
+    this.sfxHeavy = null;
+    this.sfxReverb = null;
     this.muted = false;
     this.volume = 0.7;
     this.musicEnabled = true;
@@ -52,8 +57,212 @@ export class SoundEngine {
       data[i] = Math.random() * 2 - 1;
     }
 
+    // 预生成粉红加权爆发噪声音池（用于炮膛轰鸣与烈焰喷射，较纯白噪更厚实耐听）
+    this.crackBuffer = this.ctx.createBuffer(1, sr * 2, sr);
+    const cdata = this.crackBuffer.getChannelData(0);
+    let b0 = 0, b1 = 0, b2 = 0;
+    for (let i = 0; i < cdata.length; i++) {
+      const w = Math.random() * 2 - 1;
+      b0 = 0.997 * b0 + w * 0.099;
+      b1 = 0.985 * b1 + w * 0.296;
+      b2 = 0.950 * b2 + w * 0.570;
+      cdata[i] = Math.max(-1, Math.min(1, (b0 + b1 + b2 + w * 0.18) * 0.42));
+    }
+
+    // 搭建共享武器音频总线：直达干声 / 紧致中度饱和 / 狂暴重炮饱和 / 宋风青石庭院立体声卷积混响
+    this.sfxDry = this.ctx.createGain();
+    this.sfxDry.gain.value = 1.0;
+    this.sfxDry.connect(this.master);
+
+    this.sfxPunch = this.ctx.createGain();
+    const shaperPunch = this.ctx.createWaveShaper();
+    shaperPunch.curve = this._makeDriveCurve(2.6);
+    shaperPunch.oversample = "2x";
+    const punchOut = this.ctx.createGain();
+    punchOut.gain.value = 0.88;
+    this.sfxPunch.connect(shaperPunch);
+    shaperPunch.connect(punchOut);
+    punchOut.connect(this.master);
+
+    this.sfxHeavy = this.ctx.createGain();
+    const shaperHeavy = this.ctx.createWaveShaper();
+    shaperHeavy.curve = this._makeDriveCurve(5.2);
+    shaperHeavy.oversample = "2x";
+    const heavyOut = this.ctx.createGain();
+    heavyOut.gain.value = 0.86;
+    this.sfxHeavy.connect(shaperHeavy);
+    shaperHeavy.connect(heavyOut);
+    heavyOut.connect(this.master);
+
+    // 预计算 1.35 秒宋风开阔石砌庭院立体声脉冲响应（早期石壁回弹 + 柔润远山尾韵）
+    this.sfxReverb = this.ctx.createGain();
+    this.sfxReverb.gain.value = 0.68;
+    const conv = this.ctx.createConvolver();
+    conv.normalize = true;
+    conv.buffer = this._createCourtyardIR(sr, 1.35);
+    const revHp = this.ctx.createBiquadFilter();
+    revHp.type = "highpass";
+    revHp.frequency.value = 175;
+    const revLp = this.ctx.createBiquadFilter();
+    revLp.type = "lowpass";
+    revLp.frequency.value = 3400;
+    this.sfxReverb.connect(conv);
+    conv.connect(revHp);
+    revHp.connect(revLp);
+    revLp.connect(this.master);
+
     this._startAmbient();
     this._startDynamicBgm();
+  }
+
+  /** 生成模拟软削波驱动曲线，让合成枪声拥有扎实的火药瞬态与谐波颗粒感 */
+  _makeDriveCurve(drive = 3.0) {
+    const n = 512;
+    const curve = new Float32Array(n);
+    const norm = Math.tanh(drive);
+    for (let i = 0; i < n; i++) {
+      const x = (i * 2) / (n - 1) - 1;
+      curve[i] = Math.tanh(x * drive) / norm;
+    }
+    return curve;
+  }
+
+  /** 合成宋风演武场青石高台立体声脉冲响应（早期石壁回弹 + 柔润远山尾韵） */
+  _createCourtyardIR(sr, duration = 1.35) {
+    const len = Math.floor(sr * duration);
+    const buf = this.ctx.createBuffer(2, len, sr);
+    const earlyTaps = [
+      [0.022, 0.28, 0.16],
+      [0.038, 0.15, 0.26],
+      [0.064, 0.20, 0.12],
+      [0.105, 0.12, 0.18],
+      [0.165, 0.11, 0.09],
+      [0.240, 0.08, 0.10],
+    ];
+    for (let ch = 0; ch < 2; ch++) {
+      const d = buf.getChannelData(ch);
+      let lp = 0;
+      for (let i = 0; i < len; i++) {
+        const t = i / sr;
+        const env = Math.exp(-t * 3.1) * 0.45 + Math.exp(-t * 11.0) * 0.30;
+        const raw = (Math.random() * 2 - 1) * env;
+        lp = lp * 0.46 + raw * 0.54;
+        d[i] = lp;
+      }
+      for (const [sec, lAmp, rAmp] of earlyTaps) {
+        const idx = Math.floor(sec * sr);
+        const amp = ch === 0 ? lAmp : rAmp;
+        for (let k = 0; k < 24 && idx + k < len; k++) {
+          d[idx + k] += (Math.random() * 2 - 1) * amp * (1 - k / 24);
+        }
+      }
+    }
+    return buf;
+  }
+
+  /** 物理模态谐振发声器（用于玉竹中空敲击、官窑青瓷脆响、青铜星仪钟鸣与陌刀百炼钢音） */
+  _modalRing(freqs, amps, decays, t0, wetSend = 0.15, bus = null) {
+    if (!this.ctx) return;
+    const outDry = bus || this.sfxDry || this.master;
+    for (let i = 0; i < freqs.length; i++) {
+      const osc = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      osc.type = i === 0 ? "triangle" : "sine";
+      osc.frequency.setValueAtTime(Math.max(20, freqs[i]), t0);
+      const a = Math.max(0.0005, amps[i]);
+      const d = Math.max(0.015, decays[i]);
+      g.gain.setValueAtTime(0.0001, t0);
+      g.gain.linearRampToValueAtTime(a, t0 + 0.0025);
+      g.gain.exponentialRampToValueAtTime(0.0005, t0 + d);
+      osc.connect(g);
+      g.connect(outDry);
+      if (wetSend > 0.01 && this.sfxReverb) {
+        const wg = this.ctx.createGain();
+        wg.gain.value = wetSend;
+        g.connect(wg);
+        wg.connect(this.sfxReverb);
+      }
+      osc.start(t0);
+      osc.stop(t0 + d + 0.02);
+    }
+  }
+
+  /** 扫频动态噪声音层（支持白噪/粉噪、起止频率扫描、饱和总线路由与庭院混响发送） */
+  _sweepNoise({
+    t0 = null,
+    dur = 0.12,
+    fStart = 1800,
+    fEnd = 400,
+    q = 1.0,
+    type = "bandpass",
+    attack = 0.002,
+    gainPeak = 0.4,
+    usePink = false,
+    bus = null,
+    wetSend = 0.18,
+  }) {
+    if (!this.ctx || !this.noiseBuffer) return;
+    const start = t0 ?? this.ctx.currentTime;
+    const src = this.ctx.createBufferSource();
+    src.buffer = usePink && this.crackBuffer ? this.crackBuffer : this.noiseBuffer;
+    src.loop = true;
+
+    const flt = this.ctx.createBiquadFilter();
+    flt.type = type;
+    flt.frequency.setValueAtTime(Math.max(30, fStart), start);
+    flt.frequency.exponentialRampToValueAtTime(Math.max(30, fEnd), start + dur);
+    flt.Q.value = q;
+
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.0001, start);
+    g.gain.linearRampToValueAtTime(Math.max(0.001, gainPeak), start + Math.min(attack, dur * 0.45));
+    g.gain.exponentialRampToValueAtTime(0.0006, start + dur);
+
+    src.connect(flt);
+    flt.connect(g);
+    g.connect(bus || this.sfxDry || this.master);
+    if (wetSend > 0.01 && this.sfxReverb) {
+      const wg = this.ctx.createGain();
+      wg.gain.value = wetSend;
+      g.connect(wg);
+      wg.connect(this.sfxReverb);
+    }
+    src.start(start, Math.random() * 1.1);
+    src.stop(start + dur + 0.03);
+  }
+
+  /** 瞬态冲击振荡器（支持起止频率下滑、波形选择、驱动总线与混响） */
+  _punchOsc({
+    t0 = null,
+    dur = 0.12,
+    fStart = 200,
+    fEnd = 45,
+    type = "triangle",
+    attack = 0.002,
+    gainPeak = 0.45,
+    bus = null,
+    wetSend = 0.0,
+  }) {
+    if (!this.ctx) return;
+    const start = t0 ?? this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(Math.max(20, fStart), start);
+    osc.frequency.exponentialRampToValueAtTime(Math.max(18, fEnd), start + dur);
+    g.gain.setValueAtTime(0.0001, start);
+    g.gain.linearRampToValueAtTime(Math.max(0.001, gainPeak), start + Math.min(attack, dur * 0.4));
+    g.gain.exponentialRampToValueAtTime(0.0005, start + dur);
+    osc.connect(g);
+    g.connect(bus || this.sfxDry || this.master);
+    if (wetSend > 0.01 && this.sfxReverb) {
+      const wg = this.ctx.createGain();
+      wg.gain.value = wetSend;
+      g.connect(wg);
+      wg.connect(this.sfxReverb);
+    }
+    osc.start(start);
+    osc.stop(start + dur + 0.025);
   }
 
   setMusicEnabled(enabled) {
@@ -378,127 +587,241 @@ export class SoundEngine {
     src.stop(t0 + duration + 0.02);
   }
 
-  playRifleShot() {
+  /**
+   * 1 键 · 墨锋 · 泼墨玉竹连铳：
+   * 紧致清脆的高射速机关连发 —— 玉竹中空膛爆 + 饱和火药短击 + 青瓷机栓微鸣 + 低弹量瓷磐预警
+   */
+  playRifleShot(ammoRatio = 1.0) {
     if (!this.ctx) return;
     const now = this.ctx.currentTime;
-    const jitter = 0.95 + Math.random() * 0.1;
+    const j = 0.94 + Math.random() * 0.12;
 
-    const osc = this.ctx.createOscillator();
-    const g = this.ctx.createGain();
-    osc.type = "sawtooth";
-    osc.frequency.setValueAtTime(220 * jitter, now);
-    osc.frequency.exponentialRampToValueAtTime(40, now + 0.095);
-    g.gain.setValueAtTime(0.42, now);
-    g.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
-    osc.connect(g);
-    g.connect(this.master);
-    osc.start(now);
-    osc.stop(now + 0.12);
+    // 1. 瞬态冲击底鼓（紧致有力，全自动连射极具节奏颗粒感）
+    this._punchOsc({
+      t0: now, dur: 0.12, fStart: 295 * j, fEnd: 58, type: "triangle",
+      gainPeak: 0.86, bus: this.sfxPunch, wetSend: 0.18,
+    });
+    // 2. 玉竹中空膛室“啪嗒”共鸣（墨锋连铳专属竹木声纹！）
+    this._punchOsc({
+      t0: now, dur: 0.072, fStart: 780 * j, fEnd: 310 * j, type: "sine",
+      gainPeak: 0.50, bus: this.sfxDry, wetSend: 0.20,
+    });
+    // 3. 锐利火药破风裂爆（2700 -> 680Hz 扫频）
+    this._sweepNoise({
+      t0: now, dur: 0.13, fStart: 2700 * j, fEnd: 680, q: 0.95, type: "bandpass",
+      gainPeak: 0.84, usePink: true, bus: this.sfxPunch, wetSend: 0.28,
+    });
+    // 4. 极细高频枪口裂尖（0~35ms）
+    this._sweepNoise({
+      t0: now, dur: 0.036, fStart: 5000 * j, fEnd: 2400, q: 0.8, type: "highpass",
+      gainPeak: 0.34, bus: this.sfxDry, wetSend: 0.12,
+    });
+    // 5. 延迟 26ms 官窑青瓷×青铜复进机栓轻磕（极佳机械反馈！）
+    this._modalRing([2280 * j, 3640 * j], [0.11, 0.065], [0.042, 0.030], now + 0.026, 0.10);
 
-    const pulse = this.ctx.createOscillator();
-    const pg = this.ctx.createGain();
-    pulse.type = "triangle";
-    pulse.frequency.setValueAtTime(1480 * jitter, now);
-    pulse.frequency.exponentialRampToValueAtTime(250, now + 0.075);
-    pg.gain.setValueAtTime(0.16, now);
-    pg.gain.exponentialRampToValueAtTime(0.001, now + 0.085);
-    pulse.connect(pg);
-    pg.connect(this.master);
-    pulse.start(now);
-    pulse.stop(now + 0.09);
-
-    this._noise(0.10, "bandpass", 1550 * jitter, 0.9, 0.44, 0.001);
-    this._noise(0.045, "highpass", 3100, 1.0, 0.25, 0.001);
+    // 6. 弹匣将尽（<=25%）叠加逐渐升高的清越青瓷低弹提示音
+    if (ammoRatio <= 0.26) {
+      const pitchBoost = 1.0 + (0.26 - Math.max(0, ammoRatio)) * 1.4;
+      this._modalRing([1320 * pitchBoost, 2640 * pitchBoost], [0.18, 0.09], [0.12, 0.08], now + 0.014, 0.18);
+    }
   }
 
+  /**
+   * 2 键 · 破云 · 观星泼墨神臂炮：
+   * 惊雷裂空 + 超音速撕帛 + 青铜浑天星仪长鸣 + 远山回荡 + 蓄能回音
+   */
   playRailgunShot() {
     if (!this.ctx) return;
     const now = this.ctx.currentTime;
 
-    const sub = this.ctx.createOscillator();
-    const sg = this.ctx.createGain();
-    sub.type = "sine";
-    sub.frequency.setValueAtTime(170, now);
-    sub.frequency.exponentialRampToValueAtTime(24, now + 0.44);
-    sg.gain.setValueAtTime(0.72, now);
-    sg.gain.exponentialRampToValueAtTime(0.001, now + 0.48);
-    sub.connect(sg);
-    sg.connect(this.master);
-    sub.start(now);
-    sub.stop(now + 0.50);
-
-    const chirp = this.ctx.createOscillator();
+    // 1. 瞬发霹雳电弧鞭裂（0~35ms 极锐高能起手）
+    this._sweepNoise({
+      t0: now, dur: 0.042, fStart: 7200, fEnd: 1600, q: 0.85, type: "highpass",
+      gainPeak: 0.56, bus: this.sfxHeavy, wetSend: 0.42,
+    });
+    // 2. 震胸惊雷超低频长潜（210 -> 24Hz，厚重极具威慑力）
+    this._punchOsc({
+      t0: now, dur: 0.48, fStart: 210, fEnd: 24, type: "sine",
+      gainPeak: 0.82, bus: this.sfxHeavy, wetSend: 0.35,
+    });
+    // 3. FM 超音速贯日撕空尖啸（模拟雷火破云直贯千尺）
+    const car = this.ctx.createOscillator();
+    const mod = this.ctx.createOscillator();
+    const modG = this.ctx.createGain();
     const cg = this.ctx.createGain();
-    chirp.type = "sawtooth";
-    chirp.frequency.setValueAtTime(3500, now);
-    chirp.frequency.exponentialRampToValueAtTime(170, now + 0.28);
-    cg.gain.setValueAtTime(0.24, now);
-    cg.gain.exponentialRampToValueAtTime(0.001, now + 0.30);
-    chirp.connect(cg);
-    cg.connect(this.master);
-    chirp.start(now);
-    chirp.stop(now + 0.32);
+    const cFlt = this.ctx.createBiquadFilter();
+    car.type = "sawtooth";
+    mod.type = "sine";
+    car.frequency.setValueAtTime(3400, now);
+    car.frequency.exponentialRampToValueAtTime(145, now + 0.30);
+    mod.frequency.setValueAtTime(520, now);
+    mod.frequency.exponentialRampToValueAtTime(85, now + 0.28);
+    modG.gain.setValueAtTime(980, now);
+    modG.gain.exponentialRampToValueAtTime(20, now + 0.26);
+    cFlt.type = "bandpass";
+    cFlt.frequency.setValueAtTime(2600, now);
+    cFlt.frequency.exponentialRampToValueAtTime(380, now + 0.30);
+    cFlt.Q.value = 1.6;
+    cg.gain.setValueAtTime(0.001, now);
+    cg.gain.linearRampToValueAtTime(0.32, now + 0.006);
+    cg.gain.exponentialRampToValueAtTime(0.0006, now + 0.32);
+    mod.connect(modG);
+    modG.connect(car.frequency);
+    car.connect(cFlt);
+    cFlt.connect(cg);
+    cg.connect(this.sfxPunch || this.master);
+    if (this.sfxReverb) {
+      const wg = this.ctx.createGain();
+      wg.gain.value = 0.55;
+      cg.connect(wg);
+      wg.connect(this.sfxReverb);
+    }
+    car.start(now);
+    mod.start(now);
+    car.stop(now + 0.34);
+    mod.stop(now + 0.34);
 
+    // 4. 宽广雷鸣爆裂尾浪（粉噪扫频 + 大庭院山谷回声）
+    this._sweepNoise({
+      t0: now + 0.008, dur: 0.42, fStart: 1950, fEnd: 240, q: 0.75, type: "bandpass",
+      gainPeak: 0.62, usePink: true, bus: this.sfxHeavy, wetSend: 0.62,
+    });
+    // 5. 青铜浑天星仪非整数金属共鸣长余韵（D 调编钟星仪特征！）
+    this._modalRing([440, 1188, 1936, 2948], [0.18, 0.12, 0.075, 0.04], [0.62, 0.48, 0.34, 0.22], now + 0.015, 0.50);
+
+    // 6. 击发后星仪重新校准的空灵五声上行蓄能吟（+0.20s ~ +0.62s）
     const whine = this.ctx.createOscillator();
     const wg = this.ctx.createGain();
     whine.type = "sine";
-    whine.frequency.setValueAtTime(380, now + 0.14);
-    whine.frequency.exponentialRampToValueAtTime(1250, now + 0.52);
-    wg.gain.setValueAtTime(0.001, now + 0.14);
-    wg.gain.linearRampToValueAtTime(0.07, now + 0.32);
-    wg.gain.exponentialRampToValueAtTime(0.001, now + 0.56);
+    whine.frequency.setValueAtTime(392.0, now + 0.20);
+    whine.frequency.exponentialRampToValueAtTime(783.99, now + 0.58);
+    wg.gain.setValueAtTime(0.0005, now + 0.20);
+    wg.gain.linearRampToValueAtTime(0.075, now + 0.38);
+    wg.gain.exponentialRampToValueAtTime(0.0005, now + 0.64);
     whine.connect(wg);
-    wg.connect(this.master);
-    whine.start(now + 0.14);
-    whine.stop(now + 0.58);
-
-    this._noise(0.32, "bandpass", 920, 0.7, 0.58, 0.001);
+    wg.connect(this.sfxDry || this.master);
+    whine.start(now + 0.20);
+    whine.stop(now + 0.66);
   }
 
-  /** KR-12 破门者泵动霰弹枪：重炮轰鸣 + 延迟 0.26s 机械拉泵咔嚓双声 */
+  /**
+   * 3 键 · 碎玉 · 砚台墨竹霹雳铳：
+   * 阔厚莲蓬重炮轰鸣 + 八丸碎玉晶裂泼洒 + 两段式竹节青铜拉泵“咔嚓—铿锵”
+   */
   playShotgunShot() {
     if (!this.ctx) return;
     const now = this.ctx.currentTime;
+    const j = 0.96 + Math.random() * 0.08;
 
-    const thump = this.ctx.createOscillator();
-    const tg = this.ctx.createGain();
-    thump.type = "triangle";
-    thump.frequency.setValueAtTime(155, now);
-    thump.frequency.exponentialRampToValueAtTime(28, now + 0.24);
-    tg.gain.setValueAtTime(0.75, now);
-    tg.gain.exponentialRampToValueAtTime(0.001, now + 0.26);
-    thump.connect(tg);
-    tg.connect(this.master);
-    thump.start(now);
-    thump.stop(now + 0.28);
+    // 1. 双层厚重莲蓬炮膛轰击（极宽厚的低中频压迫感！）
+    this._punchOsc({
+      t0: now, dur: 0.24, fStart: 148 * j, fEnd: 27, type: "triangle",
+      gainPeak: 0.85, bus: this.sfxHeavy, wetSend: 0.32,
+    });
+    this._punchOsc({
+      t0: now, dur: 0.16, fStart: 98 * j, fEnd: 34, type: "sine",
+      gainPeak: 0.58, bus: this.sfxHeavy, wetSend: 0.20,
+    });
+    // 2. 阔口散射火药怒吼（粉噪重饱和低通急扫，极具面状冲击力）
+    this._sweepNoise({
+      t0: now, dur: 0.28, fStart: 2400 * j, fEnd: 290, q: 0.65, type: "lowpass",
+      gainPeak: 0.78, usePink: true, bus: this.sfxHeavy, wetSend: 0.45,
+    });
+    // 3. 「碎玉」专属：3 簇错峰微延迟高频翡翠脆裂泼洒（0ms / 16ms / 34ms）
+    [0.0, 0.016, 0.034].forEach((dtOff, idx) => {
+      this._sweepNoise({
+        t0: now + dtOff, dur: 0.065, fStart: (4200 + idx * 750) * j, fEnd: 1650, q: 1.4,
+        type: "bandpass", gainPeak: 0.28 - idx * 0.04, bus: this.sfxDry, wetSend: 0.22,
+      });
+      this._modalRing(
+        [2950 + idx * 520, 4420 + idx * 380],
+        [0.065, 0.04],
+        [0.055, 0.04],
+        now + dtOff,
+        0.16
+      );
+    });
 
-    this._noise(0.24, "lowpass", 1400, 0.6, 0.70, 0.001);
-    this._noise(0.09, "bandpass", 2400, 1.0, 0.42, 0.001);
+    // 4. 真实两段式竹木×青铜拉泵机械动作（+0.22s 后拉退壳“咔嚓” + +0.36s 前推闭锁“铿锵”）
+    const tPull = now + 0.22;
+    this._sweepNoise({
+      t0: tPull, dur: 0.065, fStart: 1450, fEnd: 2350, q: 2.6, type: "bandpass",
+      gainPeak: 0.26, bus: this.sfxDry, wetSend: 0.08,
+    });
+    this._modalRing([520, 1340], [0.14, 0.09], [0.045, 0.035], tPull, 0.06);
 
-    // 泵动机械拉动：后拉咔哒 + 前推上膛咔哒
-    this._noise(0.055, "bandpass", 1900, 2.2, 0.24, 0.001, 0.24);
-    this._noise(0.06, "bandpass", 2600, 2.5, 0.26, 0.001, 0.39);
+    const tPush = now + 0.365;
+    this._sweepNoise({
+      t0: tPush, dur: 0.055, fStart: 2800, fEnd: 1650, q: 2.8, type: "bandpass",
+      gainPeak: 0.28, bus: this.sfxDry, wetSend: 0.10,
+    });
+    this._modalRing([780, 2120, 3260], [0.15, 0.10, 0.05], [0.055, 0.042, 0.03], tPush, 0.08);
   }
 
-  /** HX-3 地狱火火箭筒：尾喷点火啸叫 + 闷重发射冲击 */
+  /**
+   * 4 键 · 惊雷 · 泼墨苍龙出水筒：
+   * 空腔青铜巨筒“咚噗”气爆 + 苍龙咽喉喷焰怒哮 + 莲苞火箭尾焰升空嘶鸣
+   */
   playRocketLaunch() {
     if (!this.ctx) return;
     const now = this.ctx.currentTime;
-    const o = this.ctx.createOscillator();
-    const g = this.ctx.createGain();
-    o.type = "sawtooth";
-    o.frequency.setValueAtTime(130, now);
-    o.frequency.exponentialRampToValueAtTime(42, now + 0.35);
-    g.gain.setValueAtTime(0.50, now);
-    g.gain.exponentialRampToValueAtTime(0.001, now + 0.38);
-    o.connect(g);
-    g.connect(this.master);
-    o.start(now);
-    o.stop(now + 0.40);
 
-    // 火箭尾焰嘶鸣推进声
-    this._noise(0.45, "bandpass", 780, 0.85, 0.55, 0.001);
-    this._noise(0.32, "highpass", 1800, 0.7, 0.22, 0.001, 0.04);
+    // 1. 巨型青铜龙筒标志性空腔“THOOMP!”闷震（严控峰值避免数字削波，饱满浑厚！）
+    this._punchOsc({
+      t0: now, dur: 0.19, fStart: 175, fEnd: 52, type: "sine",
+      gainPeak: 0.45, bus: this.sfxPunch, wetSend: 0.40,
+    });
+    // 管腔共振气柱峰（215Hz 窄带通“噗咚”炮筒质感）
+    this._sweepNoise({
+      t0: now, dur: 0.17, fStart: 260, fEnd: 150, q: 4.5, type: "bandpass",
+      gainPeak: 0.40, usePink: true, bus: this.sfxPunch, wetSend: 0.42,
+    });
+    // 2. 龙口青铜颌震颤低鸣
+    this._modalRing([295, 780, 1420], [0.12, 0.07, 0.035], [0.18, 0.12, 0.08], now, 0.28);
+
+    // 3. 苍龙喷焰低频震颤咆哮（34Hz 火焰扑动调制的 FM 龙哮！）
+    const roar = this.ctx.createOscillator();
+    const flutter = this.ctx.createOscillator();
+    const fltG = this.ctx.createGain();
+    const rg = this.ctx.createGain();
+    const rFlt = this.ctx.createBiquadFilter();
+    roar.type = "sawtooth";
+    flutter.type = "sine";
+    roar.frequency.setValueAtTime(118, now + 0.015);
+    roar.frequency.exponentialRampToValueAtTime(54, now + 0.52);
+    flutter.frequency.value = 34;
+    fltG.gain.value = 26;
+    rFlt.type = "lowpass";
+    rFlt.frequency.setValueAtTime(640, now + 0.015);
+    rFlt.frequency.exponentialRampToValueAtTime(220, now + 0.52);
+    rg.gain.setValueAtTime(0.001, now + 0.015);
+    rg.gain.linearRampToValueAtTime(0.30, now + 0.08);
+    rg.gain.exponentialRampToValueAtTime(0.0006, now + 0.55);
+    flutter.connect(fltG);
+    fltG.connect(roar.frequency);
+    roar.connect(rFlt);
+    rFlt.connect(rg);
+    rg.connect(this.sfxHeavy || this.master);
+    if (this.sfxReverb) {
+      const wg = this.ctx.createGain();
+      wg.gain.value = 0.48;
+      rg.connect(wg);
+      wg.connect(this.sfxReverb);
+    }
+    roar.start(now + 0.015);
+    flutter.start(now + 0.015);
+    roar.stop(now + 0.58);
+    flutter.stop(now + 0.58);
+
+    // 4. 莲苞火弹点火加速升空推进尾焰（先扬后抑的喷气嘶鸣）
+    this._sweepNoise({
+      t0: now + 0.025, dur: 0.58, fStart: 520, fEnd: 1580, q: 0.95, type: "bandpass",
+      attack: 0.085, gainPeak: 0.40, usePink: true, bus: this.sfxPunch, wetSend: 0.54,
+    });
+    this._sweepNoise({
+      t0: now + 0.06, dur: 0.48, fStart: 3200, fEnd: 1100, q: 0.8, type: "highpass",
+      attack: 0.06, gainPeak: 0.18, bus: this.sfxDry, wetSend: 0.34,
+    });
   }
 
   playHitConfirm(isCrit = false) {
@@ -688,43 +1011,70 @@ export class SoundEngine {
     }
   }
 
-  playReload() {
+  /** 按兵器区分的专属宋风机械换弹声（手卷插匣 / 星仪落锁 / 逐发装竹弹 / 莲苞入膛 / 连弩落矢） */
+  playReload(weaponId = "rifle") {
     if (!this.ctx) return;
     const now = this.ctx.currentTime;
-    const clicks = [
-      { t: 0.05, f1: 520, f2: 240, d: 0.05 },
-      { t: 0.58, f1: 360, f2: 880, d: 0.06 },
-      { t: 0.98, f1: 720, f2: 1420, d: 0.08 },
-    ];
-    for (const c of clicks) {
-      const o = this.ctx.createOscillator();
-      const g = this.ctx.createGain();
-      o.type = "square";
-      o.frequency.setValueAtTime(c.f1, now + c.t);
-      o.frequency.exponentialRampToValueAtTime(c.f2, now + c.t + c.d);
-      g.gain.setValueAtTime(0.12, now + c.t);
-      g.gain.exponentialRampToValueAtTime(0.001, now + c.t + c.d);
-      o.connect(g);
-      g.connect(this.master);
-      o.start(now + c.t);
-      o.stop(now + c.t + c.d + 0.02);
+    if (weaponId === "railgun") {
+      // 破云神臂炮：拆鼓卸气 -> 嵌入新雷火手卷鼓 -> 浑天星仪五声定音
+      this._sweepNoise({ t0: now + 0.05, dur: 0.14, fStart: 1800, fEnd: 650, q: 1.8, gainPeak: 0.18, wetSend: 0.12 });
+      this._modalRing([320, 640], [0.14, 0.08], [0.14, 0.10], now + 0.62, 0.15);
+      this._modalRing([587.33, 880.0, 1760.0], [0.12, 0.09, 0.05], [0.22, 0.18, 0.12], now + 1.18, 0.22);
+    } else if (weaponId === "shotgun") {
+      // 碎玉霹雳铳：连续 3 声清脆玉竹火药弹装填 + 末尾拉泵闭锁
+      [0.10, 0.40, 0.70].forEach((off, idx) => {
+        this._modalRing([580 + idx * 45, 1420], [0.13, 0.07], [0.045, 0.032], now + off, 0.06);
+        this._sweepNoise({ t0: now + off, dur: 0.04, fStart: 1700, fEnd: 900, q: 2.2, gainPeak: 0.14, wetSend: 0.05 });
+      });
+      this._modalRing([760, 2150], [0.16, 0.10], [0.06, 0.045], now + 1.12, 0.10);
+    } else if (weaponId === "rocket") {
+      // 惊雷火龙筒：沉重莲苞弹头滑入青铜炮筒 + 龙口卡扣重响
+      this._sweepNoise({ t0: now + 0.12, dur: 0.28, fStart: 360, fEnd: 210, q: 3.4, gainPeak: 0.26, usePink: true, wetSend: 0.16 });
+      this._punchOsc({ t0: now + 0.85, dur: 0.12, fStart: 140, fEnd: 52, type: "triangle", gainPeak: 0.34, wetSend: 0.15 });
+      this._modalRing([260, 620, 1240], [0.16, 0.10, 0.05], [0.22, 0.14, 0.09], now + 1.35, 0.22);
+    } else if (weaponId === "crossbow") {
+      // 穿云诸葛连弩：掀开弧顶箭匣盖 -> 整匣竹箭落槽 -> 绞弦上机括
+      this._modalRing([920, 1680], [0.12, 0.07], [0.045, 0.035], now + 0.08, 0.06);
+      this._modalRing([680, 1220], [0.13, 0.08], [0.06, 0.045], now + 0.54, 0.08);
+      this._punchOsc({ t0: now + 1.02, dur: 0.09, fStart: 240, fEnd: 340, type: "triangle", gainPeak: 0.18, wetSend: 0.08 });
+      this._modalRing([1520, 2980], [0.11, 0.06], [0.04, 0.03], now + 1.12, 0.06);
+    } else {
+      // 墨锋连铳：抽出旧手卷弹匣 -> 插入新匣青瓷轻响 -> 狼毫拉栓上膛
+      this._sweepNoise({ t0: now + 0.06, dur: 0.08, fStart: 1600, fEnd: 900, q: 2.0, gainPeak: 0.16, wetSend: 0.06 });
+      this._modalRing([640, 1520], [0.13, 0.08], [0.055, 0.04], now + 0.58, 0.08);
+      this._modalRing([1180, 2380], [0.14, 0.09], [0.065, 0.045], now + 0.98, 0.10);
     }
   }
 
-  playWeaponSwitch() {
+  /** 按兵器区分的拔兵/切换音效（六兵各异：陌刀出鞘龙吟、连弩张弦、龙筒扛肩、星仪定音、竹铳拉栓） */
+  playWeaponSwitch(weaponId = "rifle") {
     if (!this.ctx) return;
     const now = this.ctx.currentTime;
-    const o = this.ctx.createOscillator();
-    const g = this.ctx.createGain();
-    o.type = "triangle";
-    o.frequency.setValueAtTime(320, now);
-    o.frequency.exponentialRampToValueAtTime(760, now + 0.09);
-    g.gain.setValueAtTime(0.12, now);
-    g.gain.exponentialRampToValueAtTime(0.001, now + 0.10);
-    o.connect(g);
-    g.connect(this.master);
-    o.start(now);
-    o.stop(now + 0.11);
+    if (weaponId === "modao") {
+      // 断墨陌刀：百炼钢刃出鞘寒吟！
+      this._sweepNoise({ t0: now, dur: 0.16, fStart: 1400, fEnd: 4600, q: 2.2, gainPeak: 0.28, wetSend: 0.22 });
+      this._modalRing([1174.66, 2349.32, 3520.0], [0.18, 0.12, 0.06], [0.24, 0.17, 0.12], now + 0.018, 0.24);
+    } else if (weaponId === "crossbow") {
+      // 穿云连弩：紧绷蚕丝弦轻拨 + 乌木机括就位
+      this._punchOsc({ t0: now, dur: 0.085, fStart: 245, fEnd: 330, type: "triangle", gainPeak: 0.24, wetSend: 0.10 });
+      this._modalRing([960, 1860], [0.20, 0.12], [0.065, 0.045], now + 0.025, 0.10);
+    } else if (weaponId === "rocket") {
+      // 惊雷火龙筒：沉重青铜炮筒扛肩闷震 + 空腔回响
+      this._punchOsc({ t0: now, dur: 0.14, fStart: 145, fEnd: 72, type: "sine", gainPeak: 0.34, wetSend: 0.18 });
+      this._sweepNoise({ t0: now + 0.02, dur: 0.10, fStart: 380, fEnd: 190, q: 3.0, gainPeak: 0.22, usePink: true, wetSend: 0.14 });
+    } else if (weaponId === "railgun") {
+      // 破云神臂炮：青铜浑天星仪定音清鸣
+      this._punchOsc({ t0: now, dur: 0.10, fStart: 210, fEnd: 130, type: "triangle", gainPeak: 0.24, wetSend: 0.16 });
+      this._modalRing([587.33, 1174.66, 1760.0], [0.16, 0.11, 0.06], [0.18, 0.13, 0.09], now + 0.03, 0.22);
+    } else if (weaponId === "shotgun") {
+      // 碎玉霹雳铳：宽厚木托起枪 + 短促青铜护木磕响
+      this._punchOsc({ t0: now, dur: 0.085, fStart: 260, fEnd: 120, type: "triangle", gainPeak: 0.26, wetSend: 0.12 });
+      this._modalRing([540, 1480], [0.20, 0.12], [0.07, 0.048], now + 0.032, 0.10);
+    } else {
+      // 墨锋连铳：轻灵青瓷拉栓清脆就位
+      this._sweepNoise({ t0: now, dur: 0.065, fStart: 2200, fEnd: 1200, q: 2.0, gainPeak: 0.22, wetSend: 0.08 });
+      this._modalRing([860, 1920], [0.22, 0.13], [0.075, 0.052], now + 0.02, 0.10);
+    }
   }
 
   /** 五声音阶 (D-E-G-A-B) 补给拾取古琴泛音 */
@@ -869,22 +1219,60 @@ export class SoundEngine {
     o.stop(now + 0.32);
   }
 
-  /** 断墨陌刀挥砍破风声（重斩第三式叠加青铜锋鸣） */
-  playBladeSlash(heavy = false) {
+  /**
+   * 5 键 · 断墨 · 泼墨龙渊陌刀：
+   * 三式连斩音色递进（左撩清锋 / 右斩疾风 / 三式重劈龙吟墨浪）—— 刀风撕裂 + 泼墨飞沫 + 百炼钢刃清鸣
+   */
+  playBladeSlash(heavy = false, comboIdx = 0) {
     if (!this.ctx) return;
     const now = this.ctx.currentTime;
-    this._noise(heavy ? 0.24 : 0.17, "bandpass", heavy ? 1180 : 1650, 1.35, heavy ? 0.52 : 0.38, 0.001);
-    const o = this.ctx.createOscillator();
-    const g = this.ctx.createGain();
-    o.type = "triangle";
-    o.frequency.setValueAtTime(heavy ? 680 : 940, now);
-    o.frequency.exponentialRampToValueAtTime(heavy ? 185 : 290, now + (heavy ? 0.22 : 0.15));
-    g.gain.setValueAtTime(heavy ? 0.24 : 0.15, now);
-    g.gain.exponentialRampToValueAtTime(0.001, now + (heavy ? 0.24 : 0.17));
-    o.connect(g);
-    g.connect(this.master);
-    o.start(now);
-    o.stop(now + 0.26);
+    const isSecond = !heavy && comboIdx === 1;
+
+    // 1. 挥刀斩风中低频劲风躯干（赋予长柄陌刀十足的厚重刀势！）
+    this._punchOsc({
+      t0: now + 0.01,
+      dur: heavy ? 0.24 : 0.16,
+      fStart: heavy ? 165 : isSecond ? 260 : 220,
+      fEnd: heavy ? 38 : isSecond ? 92 : 76,
+      type: "sine",
+      attack: 0.018,
+      gainPeak: heavy ? 0.56 : 0.38,
+      bus: this.sfxPunch,
+      wetSend: heavy ? 0.36 : 0.22,
+    });
+    // 2. 宽幅挥刃破风弧（三式起止频率迥异，听感行云流水！）
+    this._sweepNoise({
+      t0: now,
+      dur: heavy ? 0.30 : 0.21,
+      fStart: heavy ? 320 : isSecond ? 540 : 420,
+      fEnd: heavy ? 2250 : isSecond ? 3100 : 2550,
+      q: heavy ? 0.85 : 0.95,
+      type: "bandpass",
+      attack: 0.026,
+      gainPeak: heavy ? 0.72 : 0.68,
+      usePink: true,
+      bus: this.sfxPunch,
+      wetSend: heavy ? 0.42 : 0.28,
+    });
+    // 3. 活墨刀气湿润飞白嘶鸣
+    this._sweepNoise({
+      t0: now + 0.018,
+      dur: heavy ? 0.24 : 0.16,
+      fStart: heavy ? 3600 : 4200,
+      fEnd: 1100,
+      q: 0.95,
+      type: "bandpass",
+      gainPeak: heavy ? 0.38 : 0.34,
+      bus: this.sfxDry,
+      wetSend: 0.28,
+    });
+    // 4. 百炼陌刀钢锋清越共振（第三式叠加浑厚龙渊剑吟！）
+    if (heavy) {
+      this._modalRing([587.33, 1174.66, 2093.0, 3322.0], [0.22, 0.18, 0.11, 0.055], [0.42, 0.34, 0.25, 0.16], now + 0.02, 0.42);
+    } else {
+      const baseF = isSecond ? 1760 : 1480;
+      this._modalRing([baseF, baseF * 1.58, baseF * 2.32], [0.20, 0.13, 0.065], [0.24, 0.17, 0.11], now + 0.015, 0.28);
+    }
   }
 
   /** 陌刀弹反敌军飞弹：清越古铜剑鸣 + 五声泛音反弹冲激 */
@@ -907,25 +1295,59 @@ export class SoundEngine {
     this._noise(0.10, "highpass", 3200, 1.2, 0.26, 0.001);
   }
 
-  /** 穿云诸葛连弩：紧绷弓弦崩响 + 机关木榫弹扣 + 羽箭破空 */
+  /**
+   * 6 键 · 穿云 · 墨鹤青竹诸葛连弩：
+   * 纯机械无火药 —— 乌木青铜机括脆扣 + 绷紧蚕丝弓弦拨颤 + 玉竹弓臂回弹闷敲 + 羽箭高速哨风 + 箭匣自动落矢微响
+   */
   playCrossbowShot() {
     if (!this.ctx) return;
     const now = this.ctx.currentTime;
-    const twang = this.ctx.createOscillator();
-    const tg = this.ctx.createGain();
-    twang.type = "triangle";
-    twang.frequency.setValueAtTime(340, now);
-    twang.frequency.exponentialRampToValueAtTime(142, now + 0.14);
-    tg.gain.setValueAtTime(0.38, now);
-    tg.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
-    twang.connect(tg);
-    tg.connect(this.master);
-    twang.start(now);
-    twang.stop(now + 0.18);
+    const j = 0.96 + Math.random() * 0.08;
 
-    // 木榫机括清脆短响 + 羽箭高速呼啸
-    this._noise(0.045, "bandpass", 2400, 2.2, 0.24, 0.001);
-    this._noise(0.11, "highpass", 2900, 0.9, 0.18, 0.001, 0.02);
+    // 1. 悬刀青铜机括释扣（极干脆的 22ms 机关短咔哒！）
+    this._modalRing([1780 * j, 3260 * j], [0.34, 0.22], [0.028, 0.020], now, 0.08);
+
+    // 2. 绷紧蚕丝强弓弦弹颤（饱满基频+二次+三次谐波带张力释放下滑，纯正弓弦响！）
+    [1.0, 2.01, 3.03].forEach((ratio, idx) => {
+      const osc = this.ctx.createOscillator();
+      const flt = this.ctx.createBiquadFilter();
+      const g = this.ctx.createGain();
+      osc.type = idx === 0 ? "triangle" : "sine";
+      osc.frequency.setValueAtTime(325 * ratio * j, now + 0.004);
+      osc.frequency.exponentialRampToValueAtTime(226 * ratio * j, now + 0.052);
+      osc.frequency.exponentialRampToValueAtTime(215 * ratio * j, now + 0.24);
+      flt.type = "lowpass";
+      flt.frequency.setValueAtTime(3200 / (idx + 1), now + 0.004);
+      flt.frequency.exponentialRampToValueAtTime(520, now + 0.24);
+      const peak = [0.64, 0.30, 0.14][idx];
+      g.gain.setValueAtTime(0.0005, now + 0.004);
+      g.gain.linearRampToValueAtTime(peak, now + 0.008);
+      g.gain.exponentialRampToValueAtTime(0.0005, now + 0.25 - idx * 0.03);
+      osc.connect(flt);
+      flt.connect(g);
+      g.connect(this.sfxDry || this.master);
+      if (this.sfxReverb && idx === 0) {
+        const wg = this.ctx.createGain();
+        wg.gain.value = 0.20;
+        g.connect(wg);
+        wg.connect(this.sfxReverb);
+      }
+      osc.start(now + 0.004);
+      osc.stop(now + 0.27);
+    });
+
+    // 3. 翠玉竹弓臂回弹浑厚木腔敲击
+    this._punchOsc({
+      t0: now + 0.003, dur: 0.085, fStart: 215 * j, fEnd: 104, type: "sine",
+      gainPeak: 0.54, bus: this.sfxPunch, wetSend: 0.12,
+    });
+    // 4. 穿云羽箭划破长空的窄带高频哨风（4800 -> 1750Hz 疾飞破空！）
+    this._sweepNoise({
+      t0: now + 0.015, dur: 0.17, fStart: 4800 * j, fEnd: 1750, q: 2.6, type: "bandpass",
+      attack: 0.010, gainPeak: 0.48, bus: this.sfxDry, wetSend: 0.20,
+    });
+    // 5. 延迟 95ms 顶置手卷箭匣重力落矢轻磕（真实诸葛连弩自动供箭听感！）
+    this._modalRing([1160 * j, 2240 * j], [0.16, 0.08], [0.034, 0.024], now + 0.095, 0.06);
   }
 
   /** 墨影瞬步（E 键闪避）：迅疾水墨破风 + 清亮五声风铃点缀 */
