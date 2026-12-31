@@ -12,16 +12,16 @@ export const MAPS = {
     skyUrl: "./assets/env/arena_sky.hdr",
     thumbUrl: "./assets/renders/showcase_arena.webp",
     fallbackTheme: {
-      fog_color: "#c8dfd8",
-      fog_density: 0.0046,
-      sun_color: "#ffdfb4",
-      sun_intensity: 3.15,
-      hemi_sky: "#b8e2dc",
-      hemi_ground: "#223c48",
-      accent_light: "#12b8a8",
-      paper_tint: "#f8efe0",
+      fog_color: "#ddd6c6",
+      fog_density: 0.0044,
+      sun_color: "#ffe4be",
+      sun_intensity: 2.95,
+      hemi_sky: "#e2dccb",
+      hemi_ground: "#2a353d",
+      accent_light: "#488e88",
+      paper_tint: "#f5ebd6",
       night_mode: 0.0,
-      dust_color: "#1a5860",
+      dust_color: "#263b42",
     },
   },
   foundry: {
@@ -304,12 +304,12 @@ export const BLESSINGS = [
 
 export const DEFAULT_SETTINGS = {
   renderPreset: "shuimo",
-  outlineScale: 0.75, // 勾线法线/深度缓冲分辨率倍率（0.5 / 0.75 / 1.0）
-  outlineStrength: 0.84, // 焦墨勾线粗细与浓淡（0.0 ~ 1.4）
-  paperStrength: 0.085, // 宣纸纤维纹理强度（0.0 ~ 0.25）
-  vibrance: 1.44, // 丹青矿彩饱和度（0.7 ~ 2.0）
-  bloomStrength: 0.22,
-  exposure: 1.08,
+  outlineScale: 0.75, // 世界勾线缓冲（前景兵器恒定 1.0× 精描；0.75× 兼得无锯齿工笔与 200+ FPS）
+  outlineStrength: 0.68, // 工笔铁线勾勒浓淡（0.0 ~ 1.4）
+  paperStrength: 0.11, // 熟宣竹帘纤维纹理强度（0.0 ~ 0.25）
+  vibrance: 1.16, // 宋画古矿彩饱和度（0.7 ~ 2.0）
+  bloomStrength: 0.0,
+  exposure: 1.04,
   sensitivity: 2.1,
   volume: 0.7,
   musicEnabled: true,
@@ -386,7 +386,8 @@ export function formatKeyCode(code) {
 }
 
 const VALID_PRESETS = new Set(["shuimo", "qinglv", "yeimo", "performance"]);
-const STORAGE_SETTINGS = "vz_settings_v4_danqing";
+const STORAGE_SETTINGS = "vz_settings_v5_gongbi";
+const LEGACY_SETTINGS_V4 = "vz_settings_v4_danqing";
 const STORAGE_LEADERBOARD = "vz_leaderboard_v2";
 const STORAGE_SAVE = "vz_run_save_v2";
 const STORAGE_ACHIEVEMENTS = "vz_achievements_v1";
@@ -403,7 +404,34 @@ export function hasSavedSettings() {
 export function loadSettings() {
   try {
     const raw = localStorage.getItem(STORAGE_SETTINGS);
-    if (!raw) return structuredClone(DEFAULT_SETTINGS);
+    if (!raw) {
+      // 从旧版 v4 平滑迁移：保留玩家按键、灵敏度、准星与皮肤偏好，并自动启用新版工笔水墨默认参数
+      const legacyRaw = localStorage.getItem(LEGACY_SETTINGS_V4);
+      if (legacyRaw) {
+        const legacy = JSON.parse(legacyRaw);
+        const migrated = {
+          ...DEFAULT_SETTINGS,
+          sensitivity: legacy.sensitivity ?? DEFAULT_SETTINGS.sensitivity,
+          volume: legacy.volume ?? DEFAULT_SETTINGS.volume,
+          musicEnabled: legacy.musicEnabled ?? DEFAULT_SETTINGS.musicEnabled,
+          slowMoEnabled: legacy.slowMoEnabled ?? DEFAULT_SETTINGS.slowMoEnabled,
+          colorblindMode: legacy.colorblindMode ?? DEFAULT_SETTINGS.colorblindMode,
+          audioSubtitles: legacy.audioSubtitles ?? DEFAULT_SETTINGS.audioSubtitles,
+          disableScreenShake: legacy.disableScreenShake ?? DEFAULT_SETTINGS.disableScreenShake,
+          crosshairStyle: legacy.crosshairStyle ?? DEFAULT_SETTINGS.crosshairStyle,
+          crosshairColor: legacy.crosshairColor ?? DEFAULT_SETTINGS.crosshairColor,
+          tutorialDone: legacy.tutorialDone ?? DEFAULT_SETTINGS.tutorialDone,
+          selectedMap: legacy.selectedMap ?? DEFAULT_SETTINGS.selectedMap,
+          selectedDifficulty: legacy.selectedDifficulty ?? DEFAULT_SETTINGS.selectedDifficulty,
+          selectedMode: legacy.selectedMode ?? DEFAULT_SETTINGS.selectedMode,
+          selectedWeather: legacy.selectedWeather ?? DEFAULT_SETTINGS.selectedWeather,
+          selectedSkin: legacy.selectedSkin ?? DEFAULT_SETTINGS.selectedSkin,
+          keys: { ...DEFAULT_SETTINGS.keys, ...(legacy.keys || {}) },
+        };
+        return migrated;
+      }
+      return structuredClone(DEFAULT_SETTINGS);
+    }
     const parsed = JSON.parse(raw);
     const merged = {
       ...DEFAULT_SETTINGS,

@@ -133,39 +133,39 @@
           <div class="setting-row">
             <label for="render-preset">水墨画风预设</label>
             <select id="render-preset">
-              <option value="shuimo">丹青重彩 (青绿山水 · 焦墨勾线 · 浓丽朱砂泥金)</option>
+              <option value="shuimo">丹青重彩 (宋画工笔青绿 · 铁线细描 · 积墨云岚)</option>
               <option value="qinglv">千里江山 (极彩石青石绿 · 金碧重彩)</option>
               <option value="yeimo">夜墨流金 (深邃花青墨夜 · 炽烈朱砂鎏金)</option>
               <option value="performance">素墨极速 (关闭抗锯齿与阴影 · 极限帧率)</option>
             </select>
           </div>
           <div class="setting-row">
-            <label for="outline-scale">勾线缓冲分辨率（越低帧率越高）</label>
+            <label for="outline-scale">世界勾线缓冲（兵器恒定 1.0× 精描）</label>
             <select id="outline-scale">
               <option value="0.5">0.5× 极速柔墨（低配 / 核显推荐）</option>
-              <option value="0.75">0.75× 均衡手绘（默认推荐）</option>
-              <option value="1">1.0× 原生锐利精描（独显高配）</option>
+              <option value="0.75" selected>0.75× 丝滑工笔（默认推荐 · 兼得高刷与细腻）</option>
+              <option value="1">1.0× 全场景原生精描（独显旗舰）</option>
             </select>
           </div>
           <div class="setting-row">
-            <label>焦墨勾线粗细 <span id="val-outline">0.84</span></label>
-            <input id="slider-outline" type="range" min="0" max="1.4" step="0.02" value="0.84" />
+            <label>工笔铁线浓淡 <span id="val-outline">0.68</span></label>
+            <input id="slider-outline" type="range" min="0" max="1.4" step="0.02" value="0.68" />
           </div>
           <div class="setting-row">
-            <label>宣纸纤维纹理强度 <span id="val-paper">0.085</span></label>
-            <input id="slider-paper" type="range" min="0" max="0.25" step="0.005" value="0.085" />
+            <label>熟宣竹帘纹理强度 <span id="val-paper">0.110</span></label>
+            <input id="slider-paper" type="range" min="0" max="0.25" step="0.005" value="0.11" />
           </div>
           <div class="setting-row">
-            <label>丹青色彩饱和度 <span id="val-vibrance">1.44</span></label>
-            <input id="slider-vibrance" type="range" min="0.7" max="2.0" step="0.02" value="1.44" />
+            <label>古矿彩饱和度 <span id="val-vibrance">1.16</span></label>
+            <input id="slider-vibrance" type="range" min="0.7" max="2.0" step="0.02" value="1.16" />
           </div>
           <div class="setting-row">
-            <label>矿彩晕光强度 <span id="val-bloom">0.22</span></label>
-            <input id="slider-bloom" type="range" min="0" max="0.9" step="0.02" value="0.22" />
+            <label>矿彩晕光强度 <span id="val-bloom">0.00</span></label>
+            <input id="slider-bloom" type="range" min="0" max="0.9" step="0.02" value="0.0" />
           </div>
           <div class="setting-row">
-            <label>宣纸明暗曝光 <span id="val-exposure">1.08</span></label>
-            <input id="slider-exposure" type="range" min="0.7" max="1.6" step="0.02" value="1.08" />
+            <label>宣纸明暗曝光 <span id="val-exposure">1.04</span></label>
+            <input id="slider-exposure" type="range" min="0.7" max="1.6" step="0.02" value="1.04" />
           </div>
           <div class="setting-row">
             <label>鼠标灵敏度 <span id="val-sens">2.1</span></label>

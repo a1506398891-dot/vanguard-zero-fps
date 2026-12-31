@@ -397,34 +397,71 @@ export class HUDManager {
     if (this.el.creditsVal) this.el.creditsVal.textContent = `${stats.credits} CR`;
     this.el.killsVal.textContent = stats.kills;
 
-    // 动态准星扩散 + 狙击/火箭筒光学镜
+    // 动态准星扩散 + 狙击/火箭筒光学镜（脏检查 + GPU transform 缩放，彻底消除开镜重绘掉帧！）
     const gap = Math.round(7 + weapons.currentSpread * 380);
-    this.el.crosshair.style.setProperty("--gap", `${gap}px`);
-    this.el.crosshair.style.opacity = weapons.adsBlend > 0.65 ? "0.14" : "0.94";
-    this.el.scopeOverlay.style.opacity = scopeBlend > 0.12 ? `${Math.min(1, (scopeBlend - 0.12) * 1.4)}` : "0";
-    if (this.el.scopeTag && scopeBlend > 0.12) {
-      this.el.scopeTag.textContent =
-        cfg.type === "rocket" ? "惊雷测距镜 · 弹头待发" : "破云墨镜 2.7× · 锁敌";
-      if (this.el.scopeDist && scopeRangeInfo) {
+    if (gap !== this._lastChGap) {
+      this._lastChGap = gap;
+      this.el.crosshair.style.setProperty("--gap", `${gap}px`);
+    }
+    const chOp = weapons.adsBlend > 0.65 ? "0.14" : "0.94";
+    if (chOp !== this._lastChOp) {
+      this._lastChOp = chOp;
+      this.el.crosshair.style.opacity = chOp;
+    }
+    const scopeActive = scopeBlend > 0.12;
+    const scopeOp = scopeActive ? Number(Math.min(1, (scopeBlend - 0.12) * 1.4).toFixed(2)) : 0;
+    if (scopeActive !== this._lastScopeActive) {
+      this._lastScopeActive = scopeActive;
+      this.el.scopeOverlay.classList.toggle("active", scopeActive);
+    }
+    if (scopeOp !== this._lastScopeOp) {
+      this._lastScopeOp = scopeOp;
+      this.el.scopeOverlay.style.opacity = `${scopeOp}`;
+    }
+    if (this.el.scopeTag && scopeActive) {
+      const tagTxt = cfg.type === "rocket" ? "惊雷测距镜 · 弹头待发" : "破云墨镜 2.7× · 锁敌";
+      if (tagTxt !== this._lastScopeTag) {
+        this._lastScopeTag = tagTxt;
+        this.el.scopeTag.textContent = tagTxt;
+      }
+      this._scopeDistAccum = (this._scopeDistAccum || 0) + realDt;
+      if (this.el.scopeDist && scopeRangeInfo && (this._scopeDistAccum >= 0.08 || !this._lastScopeDist)) {
+        this._scopeDistAccum = 0;
         const dStr = scopeRangeInfo.dist < 155 ? `${scopeRangeInfo.dist.toFixed(1)} 米` : "远景";
-        if (scopeRangeInfo.targetName) {
-          this.el.scopeDist.textContent = `${dStr} · ${scopeRangeInfo.isCritAim ? "破心锁敌" : scopeRangeInfo.targetName}`;
-          this.el.scopeDist.classList.add("locked");
-        } else {
-          this.el.scopeDist.textContent = `测距 ${dStr}`;
-          this.el.scopeDist.classList.remove("locked");
+        const locked = Boolean(scopeRangeInfo.targetName);
+        const distTxt = locked
+          ? `${dStr} · ${scopeRangeInfo.isCritAim ? "破心锁敌" : scopeRangeInfo.targetName}`
+          : `测距 ${dStr}`;
+        if (distTxt !== this._lastScopeDist) {
+          this._lastScopeDist = distTxt;
+          this.el.scopeDist.textContent = distTxt;
+        }
+        if (locked !== this._lastScopeLocked) {
+          this._lastScopeLocked = locked;
+          this.el.scopeDist.classList.toggle("locked", locked);
         }
       }
       if (this.el.scopeBreathFill) {
-        this.el.scopeBreathFill.style.width = `${Math.round(player.breathStamina * 100)}%`;
+        const bScale = Number(Math.max(0, Math.min(1, player.breathStamina)).toFixed(2));
+        if (bScale !== this._lastBreathScale) {
+          this._lastBreathScale = bScale;
+          this.el.scopeBreathFill.style.transform = `scaleX(${bScale})`;
+        }
       }
       if (this.el.scopeBreathLabel) {
-        this.el.scopeBreathLabel.textContent = player.isHoldingBreath
+        const bLabel = player.isHoldingBreath
           ? "屏息凝神 · 稳镜中"
           : player.breathExhausted
             ? "调息回气中..."
             : "按住 SHIFT 屏息稳镜";
-        this.el.scopeBreathLabel.classList.toggle("holding", player.isHoldingBreath);
+        if (bLabel !== this._lastBreathLabel) {
+          this._lastBreathLabel = bLabel;
+          this.el.scopeBreathLabel.textContent = bLabel;
+        }
+        if (Boolean(player.isHoldingBreath) !== this._lastBreathHolding) {
+          this._lastBreathHolding = Boolean(player.isHoldingBreath);
+          this.el.scopeBreathLabel.classList.toggle("holding", this._lastBreathHolding);
+        }
       }
     }
 

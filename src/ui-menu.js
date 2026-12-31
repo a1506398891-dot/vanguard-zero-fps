@@ -242,9 +242,9 @@ export class MenuUIController {
     };
     setVal("render-preset", s.renderPreset);
     setVal("outline-scale", String(s.outlineScale ?? 0.75));
-    setVal("slider-outline", s.outlineStrength ?? 0.84);
-    setVal("slider-paper", s.paperStrength ?? 0.085);
-    setVal("slider-vibrance", s.vibrance ?? 1.44);
+    setVal("slider-outline", s.outlineStrength ?? 0.68);
+    setVal("slider-paper", s.paperStrength ?? 0.11);
+    setVal("slider-vibrance", s.vibrance ?? 1.16);
     setVal("slider-bloom", s.bloomStrength);
     setVal("slider-exposure", s.exposure);
     setVal("slider-sens", s.sensitivity);
@@ -268,9 +268,9 @@ export class MenuUIController {
       const el = document.getElementById(id);
       if (el) el.textContent = t;
     };
-    setTxt("val-outline", Number(s.outlineStrength ?? 0.84).toFixed(2));
-    setTxt("val-paper", Number(s.paperStrength ?? 0.085).toFixed(3));
-    setTxt("val-vibrance", Number(s.vibrance ?? 1.44).toFixed(2));
+    setTxt("val-outline", Number(s.outlineStrength ?? 0.68).toFixed(2));
+    setTxt("val-paper", Number(s.paperStrength ?? 0.11).toFixed(3));
+    setTxt("val-vibrance", Number(s.vibrance ?? 1.16).toFixed(2));
     setTxt("val-bloom", Number(s.bloomStrength).toFixed(2));
     setTxt("val-exposure", Number(s.exposure).toFixed(2));
     setTxt("val-sens", Number(s.sensitivity).toFixed(1));

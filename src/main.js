@@ -248,9 +248,14 @@ class VanguardZeroGame {
       if (!mat || Array.isArray(mat)) return;
 
       if (mat.isMeshStandardMaterial) {
-        mat.envMapIntensity = 1.08;
+        // 压低石材/木构/瓦檐的塑料泛白环境反光与太阳刺眼光斑，仅保留青铜/鎏金的古金属微光
+        mat.envMapIntensity = mat.metalness > 0.35 ? 1.15 : 0.48;
+        if (mat.metalness < 0.35) {
+          if ("clearcoat" in mat) mat.clearcoat = 0;
+          mat.roughness = Math.max(mat.roughness ?? 0.6, 0.62);
+        }
         if (mat.emissiveIntensity > 1.85) {
-          mat.emissiveIntensity = child.name.includes("ReactorCore") ? 1.70 : 1.85;
+          mat.emissiveIntensity = child.name.includes("ReactorCore") ? 1.60 : 1.75;
         }
       }
 
@@ -265,34 +270,42 @@ class VanguardZeroGame {
       if (!geo.attributes.uv) {
         geo.setAttribute("uv", new THREE.BufferAttribute(new Float32Array(geo.attributes.position.count * 2), 2));
       }
-      const key = mat.uuid + (child.name.includes("ReactorCore") ? "_core" : "");
-      if (!buckets.has(key)) buckets.set(key, { mat, geos: [], isGlow: mat.emissiveIntensity > 1.2 });
+      const key = mat.uuid + (child.name.includes("ReactorCore") ? "_core" : "") + (child.name.endsWith("Floor") ? "_floor" : "");
+      if (!buckets.has(key)) buckets.set(key, { mat, geos: [], isGlow: mat.emissiveIntensity > 1.2, isFloor: child.name.endsWith("Floor") });
       buckets.get(key).geos.push(geo);
     });
 
     const mergedGroup = new THREE.Group();
-    for (const { mat, geos, isGlow } of buckets.values()) {
+    for (const { mat, geos, isGlow, isFloor } of buckets.values()) {
       const merged = mergeGeometries(geos, false);
       geos.forEach((g) => g.dispose());
       if (!merged) continue;
       const mesh = new THREE.Mesh(merged, mat);
-      mesh.castShadow = !isGlow;
+      mesh.castShadow = !isGlow && !isFloor;
       mesh.receiveShadow = !isGlow;
       mergedGroup.add(mesh);
     }
     return mergedGroup;
   }
 
-  /** 在保留关节层级（Torso/ArmL/Weakpoint 等）的前提下合批同层级静态部件 */
+  /** 在保留关节层级（Torso/ArmL/Weakpoint/OpticGlass 等）的前提下合批同层级静态部件 */
   _mergeArticulatedModel(srcRoot) {
     const root = srcRoot.clone(true);
     root.updateMatrixWorld(true);
+    const KEEP_SEPARATE = new Set(["OpticGlass", "HoloReticleRing", "HoloReticleDot", "OpticSideGlow"]);
 
     const mergeChildrenOf = (parent) => {
       const directMeshes = [];
       const childGroups = [];
       for (const ch of parent.children) {
-        if (ch.isMesh && ch.geometry && ch.material && !Array.isArray(ch.material)) {
+        if (
+          ch.isMesh &&
+          ch.children.length === 0 &&
+          ch.geometry &&
+          ch.material &&
+          !Array.isArray(ch.material) &&
+          !KEEP_SEPARATE.has(ch.name)
+        ) {
           directMeshes.push(ch);
         } else {
           childGroups.push(ch);
@@ -398,7 +411,7 @@ class VanguardZeroGame {
     this.player = new PlayerController(this.pipeline.camera, this.colliders, this.sound, this.settings.keys);
     this.weapons = new WeaponManager(this.pipeline.weaponCamera, this.pipeline.worldScene, this.sound, this.particles);
     for (const id of WEAPON_ORDER) {
-      if (this.models[id]) this.weapons.attachWeaponModel(id, this.models[id].clone(true));
+      if (this.models[id]) this.weapons.attachWeaponModel(id, this._mergeArticulatedModel(this.models[id]));
     }
 
     // 注册非实心特效组跳过焦墨法线勾线预通道，确保墨雾/弹道/枪口火光丝滑无黑框

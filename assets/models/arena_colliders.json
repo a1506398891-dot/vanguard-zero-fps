@@ -437,15 +437,15 @@
   "player_yaw": -0.22,
   "sky": "arena_sky.hdr",
   "theme": {
-    "fog_color": "#c8dfd8",
-    "fog_density": 0.0046,
-    "sun_color": "#ffdfb4",
-    "sun_intensity": 3.15,
-    "hemi_sky": "#b8e2dc",
-    "hemi_ground": "#223c48",
-    "accent_light": "#12b8a8",
-    "paper_tint": "#f8efe0",
+    "fog_color": "#ddd6c6",
+    "fog_density": 0.0044,
+    "sun_color": "#ffe4be",
+    "sun_intensity": 2.95,
+    "hemi_sky": "#e2dccb",
+    "hemi_ground": "#2a353d",
+    "accent_light": "#488e88",
+    "paper_tint": "#f5ebd6",
     "night_mode": 0.0,
-    "dust_color": "#1a5860"
+    "dust_color": "#263b42"
   }
 }
