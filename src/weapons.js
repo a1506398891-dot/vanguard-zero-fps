@@ -234,6 +234,52 @@ export const WEAPON_CONFIGS = {
  * VANGUARD ZERO — 四武器第一人称视图模型与真实机械动画控制器
  * 支持：SightPoint 自动对齐开镜、KR-12 泵动拉栓动画、HX-3 弹头装填动画、商店升级倍率、扎实弹簧后坐力
  */
+/** 第一人称侠客双手（HandL / HandR）对六把兵器的毫米级人体工学握持姿态表 */
+const FP_HAND_POSES = {
+  rifle: {
+    lPos: [-0.018, -0.044, -0.27],
+    lRot: [0.16, 0.36, 1.38],
+    rPos: [0.022, -0.092, 0.068],
+    rRot: [-0.32, -0.16, -0.42],
+    scale: 0.90,
+  },
+  railgun: {
+    lPos: [-0.024, -0.042, -0.25],
+    lRot: [0.14, 0.36, 1.42],
+    rPos: [0.024, -0.094, 0.078],
+    rRot: [-0.32, -0.16, -0.42],
+    scale: 0.90,
+  },
+  shotgun: {
+    lPos: [-0.020, -0.036, -0.34],
+    lRot: [0.12, 0.30, 1.48],
+    rPos: [0.024, -0.094, 0.084],
+    rRot: [-0.32, -0.16, -0.42],
+    scale: 0.90,
+  },
+  rocket: {
+    lPos: [-0.032, -0.084, -0.29],
+    lRot: [-0.10, 0.30, 1.28],
+    rPos: [0.032, -0.088, -0.036],
+    rRot: [-0.24, -0.16, -0.42],
+    scale: 0.92,
+  },
+  modao: {
+    lPos: [-0.020, -0.024, 0.255],
+    lRot: [0.12, 0.24, 1.15],
+    rPos: [0.022, -0.018, 0.015],
+    rRot: [0.08, -0.18, -1.05],
+    scale: 0.90,
+  },
+  crossbow: {
+    lPos: [-0.020, -0.056, -0.24],
+    lRot: [0.12, 0.34, 1.42],
+    rPos: [0.024, -0.092, 0.082],
+    rRot: [-0.32, -0.16, -0.42],
+    scale: 0.90,
+  },
+};
+
 export class WeaponManager {
   constructor(weaponCamera, worldScene, sound, particles) {
     this.weaponCamera = weaponCamera;
@@ -243,6 +289,14 @@ export class WeaponManager {
 
     this.holder = new THREE.Group();
     this.weaponCamera.add(this.holder);
+
+    // 第一人称精雕侠客双手臂容器（挂载于 holder 内，随开火后坐力/拉泵/换弹/陌刀三连斩自然联动！）
+    this.fpArmsGroup = new THREE.Group();
+    this.fpArmsGroup.name = "FirstPersonHeroArms";
+    this.holder.add(this.fpArmsGroup);
+    this.handL = null;
+    this.handR = null;
+    this.showFpArms = true;
 
     this.models = {};
     this.states = {};
@@ -447,6 +501,55 @@ export class WeaponManager {
       applySkinToWeaponObject(wrapper, this.activeSkin);
     }
     this.holder.add(wrapper);
+  }
+
+  /** 挂载 2.9 万面 Blender 第一人称精雕侠客双手臂（青瓷护腕 + 联珠袖箍 + 五指护手） */
+  attachArmsModel(armsScene) {
+    if (!armsScene) return;
+    while (this.fpArmsGroup.children.length > 0) {
+      this.fpArmsGroup.remove(this.fpArmsGroup.children[0]);
+    }
+    armsScene.traverse((child) => {
+      if (child.isMesh) {
+        child.castShadow = false;
+        child.receiveShadow = false;
+        if (child.material && child.material.isMeshStandardMaterial) {
+          child.material.envMapIntensity = 1.2;
+        }
+      }
+    });
+    const hL = armsScene.getObjectByName("HandL");
+    const hR = armsScene.getObjectByName("HandR");
+    if (hL) {
+      this.handL = hL;
+      this.fpArmsGroup.add(hL);
+    }
+    if (hR) {
+      this.handR = hR;
+      this.fpArmsGroup.add(hR);
+    }
+    this._syncFpHandPose(0, 0);
+  }
+
+  /** 实时驱动第一人称双手贴合当前兵器握把/护木，并与拉泵、换弹、开镜隐匿精准联动 */
+  _syncFpHandPose(pumpPull = 0, reloadDip = 0) {
+    if (!this.handL || !this.handR) return;
+    const pose = FP_HAND_POSES[this.currentId] || FP_HAND_POSES.rifle;
+    const sc = pose.scale || 0.92;
+    // 开镜瞄准时双臂略微下沉避让光学准心
+    const adsDrop = this.adsBlend * 0.028;
+
+    this.handL.scale.setScalar(sc);
+    this.handL.position.set(
+      pose.lPos[0],
+      pose.lPos[1] - adsDrop - reloadDip * 0.9,
+      pose.lPos[2] + (this.currentId === "shotgun" ? pumpPull * 0.075 : 0)
+    );
+    this.handL.rotation.set(pose.lRot[0] - reloadDip * 1.4, pose.lRot[1], pose.lRot[2]);
+
+    this.handR.scale.setScalar(sc);
+    this.handR.position.set(pose.rPos[0], pose.rPos[1] - adsDrop, pose.rPos[2]);
+    this.handR.rotation.set(pose.rRot[0], pose.rRot[1], pose.rRot[2]);
   }
 
   /** 为全部四把国风兵器实时换装丹青涂装（原器 / 青花瓷 / 错金银 / 朱漆描金） */
@@ -823,6 +926,11 @@ export class WeaponManager {
 
     if (modelInfo) {
       modelInfo.wrapper.visible = !hideInScope;
+    }
+    const pumpPull = this.pumpTimer > 0 ? (1.0 - this.pumpTimer / 0.36 < 0.5 ? (1.0 - this.pumpTimer / 0.36) * 2 : (this.pumpTimer / 0.36) * 2) : 0;
+    this._syncFpHandPose(pumpPull, reloadDip);
+    if (this.fpArmsGroup) {
+      this.fpArmsGroup.visible = this.showFpArms && !hideInScope;
     }
 
     return useFullScope ? Math.max(0, (this.adsBlend - 0.35) / 0.65) : 0;

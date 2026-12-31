@@ -73,6 +73,12 @@ export class PlayerController {
     this.scopeSwayY = 0;
     this.scopeBlend = 0;
 
+    // 第一人称 / 第三人称越肩侠客视角切换（按 T 键实时切换 + 防穿墙射线裁剪）
+    this.thirdPerson = false;
+    this.cameraClipFn = null;
+    this._tpAnchor = new THREE.Vector3();
+    this._tpDesired = new THREE.Vector3();
+
     // 相机扎实后坐力、受击顿挫、横移侧倾、落地微沉
     this.recoilPitch = 0;
     this.recoilYaw = 0;
@@ -101,6 +107,12 @@ export class PlayerController {
 
   setColliders(colliders) {
     this.colliders = colliders;
+  }
+
+  toggleThirdPerson(forceState = null) {
+    this.thirdPerson = forceState === null ? !this.thirdPerson : Boolean(forceState);
+    this._syncCamera(0);
+    return this.thirdPerson;
   }
 
   applyUpgrades(upgrades) {
@@ -196,6 +208,12 @@ export class PlayerController {
     this.scopeSwayX = 0;
     this.scopeSwayY = 0;
     this.scopeBlend = 0;
+
+    // 第一人称 / 第三人称越肩侠客视角切换（按 T 键实时切换 + 防穿墙射线裁剪）
+    this.thirdPerson = false;
+    this.cameraClipFn = null;
+    this._tpAnchor = new THREE.Vector3();
+    this._tpDesired = new THREE.Vector3();
     this.alive = true;
     this.recoilPitch = 0;
     this.recoilYaw = 0;
@@ -638,11 +656,34 @@ export class PlayerController {
     const swayX = noShake ? 0 : this.scopeSwayX;
     const swayY = noShake ? 0 : this.scopeSwayY;
 
-    this.camera.position.set(this.pos.x + sx, this.pos.y + this.eyeHeight + bobY - dip + sy, this.pos.z);
+    const finalYaw = this.yaw + this.recoilYaw * 0.25 + bobX * 0.06 + swayX;
+    const finalPitch = THREE.MathUtils.clamp(this.pitch + this.recoilPitch * 0.38 + swayY, -Math.PI * 0.48, Math.PI * 0.48);
+
     this.camera.rotation.order = "YXZ";
-    this.camera.rotation.y = this.yaw + this.recoilYaw * 0.25 + bobX * 0.06 + swayX;
-    this.camera.rotation.x = THREE.MathUtils.clamp(this.pitch + this.recoilPitch * 0.38 + swayY, -Math.PI * 0.48, Math.PI * 0.48);
+    this.camera.rotation.y = finalYaw;
+    this.camera.rotation.x = finalPitch;
     this.camera.rotation.z = roll;
+
+    if (this.thirdPerson && this.scopeBlend < 0.25) {
+      // 第三人称越肩侠客机位：锚点位于侠客右肩上方，沿视线反方向后拉 2.85m 并做防穿墙解析裁剪！
+      this._tpAnchor.set(this.pos.x, this.pos.y + 1.58 - dip, this.pos.z);
+      const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(this.camera.quaternion);
+      const right = new THREE.Vector3(1, 0, 0).applyQuaternion(this.camera.quaternion);
+      this._tpDesired
+        .copy(this._tpAnchor)
+        .addScaledVector(right, 0.56)
+        .addScaledVector(fwd, -2.85);
+      this._tpDesired.y += 0.22;
+      if (this._tpDesired.y < 0.35) this._tpDesired.y = 0.35;
+
+      if (typeof this.cameraClipFn === "function") {
+        const clipped = this.cameraClipFn(this._tpAnchor, this._tpDesired);
+        if (clipped) this._tpDesired.copy(clipped);
+      }
+      this.camera.position.set(this._tpDesired.x + sx * 0.5, this._tpDesired.y + sy * 0.5, this._tpDesired.z);
+    } else {
+      this.camera.position.set(this.pos.x + sx, this.pos.y + this.eyeHeight + bobY - dip + sy, this.pos.z);
+    }
   }
 
   getEyePosition() {

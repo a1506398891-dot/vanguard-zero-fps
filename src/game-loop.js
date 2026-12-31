@@ -72,6 +72,14 @@ export class GameLoop {
       );
       this.lastScopeBlend = scopeBlend;
 
+      // 第一人称精雕双手 ↔ 第三人称越肩墨影侠客实时同步（开镜时自动切回光学镜视角）
+      const showThirdPerson = Boolean(g.player.thirdPerson && scopeBlend < 0.25);
+      g.localHero?.setVisible(showThirdPerson);
+      if (showThirdPerson) {
+        g.localHero.update(realDt, g.player, g.weapons);
+      }
+      g.pipeline.weaponPass.enabled = !showThirdPerson;
+
       // 开镜状态下执行 <0.01ms 解析测距
       let scopeRangeInfo = null;
       if (scopeBlend > 0.12) {
@@ -127,7 +135,9 @@ export class GameLoop {
       const hpRatio = g.player.health / Math.max(1, g.player.maxHealth);
       const lowHpBlend = hpRatio < 0.45 ? THREE.MathUtils.clamp((0.45 - hpRatio) / 0.45, 0, 1) : 0;
       g.pipeline.render(realDt, this.elapsed, scopeBlend, g.player.isSprinting, slowMoBlend, lowHpBlend);
+      g.pipeline.weaponPass.enabled = true;
     } else if (g.mode === "armory") {
+      g.localHero?.setVisible(false);
       g.sound.setMusicState("explore", false);
       g.achievements?.update(realDt);
       g.armory.render(realDt);

@@ -76,7 +76,7 @@ export class MenuUIController {
       });
       listWrap.appendChild(btn);
     });
-    const first = g.armory.showModel("rifle");
+    const first = g.armory.showModel("player_hero");
     this.updateArmoryInfo(first);
   }
 
@@ -158,6 +158,7 @@ export class MenuUIController {
           g.settings.selectedSkin = skin.id;
           saveSettings(g.settings);
           g.weapons?.applySkin(skin.id);
+          g.localHero?.applySkin(skin.id);
           g.armory?.setWeaponSkin(skin.id);
           const sel = document.getElementById("armory-skin-select");
           if (sel) sel.value = skin.id;
@@ -762,6 +763,9 @@ export class MenuUIController {
         g.combat.triggerWeaponArt();
       } else if (e.code === km.ult) {
         g.combat.triggerInkUltimate();
+      } else if (e.code === (km.toggleCamera || "KeyT")) {
+        const tp = g.player.toggleThirdPerson();
+        g.hud.pushFeed(tp ? "已切换至第三人称越肩侠客视角（按 T 切回第一人称）" : "已切回第一人称侠客双手视角", "#1d7f84");
       } else if (e.code === "KeyH" && g.modes?.modeId === "practice") {
         g.modes.summonPracticeBoss();
       } else if (e.code === km.reload) {

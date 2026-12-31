@@ -227,7 +227,9 @@ export class CombatSystem {
 
     const eye = g.player.getEyePosition();
     const baseDir = g.player.getLookDirection();
-    const muzzleWorld = g.weapons.getWorldMuzzlePos(g.pipeline.camera);
+    const muzzleWorld = g.localHero?.visible
+      ? g.localHero.getWorldMuzzlePos(g.weapons.getWorldMuzzlePos(g.pipeline.camera))
+      : g.weapons.getWorldMuzzlePos(g.pipeline.camera);
 
     // 0A. 断墨 · 陌刀 -> 近战弧面横扫 + 主动弹反敌军飞弹！
     if (weaponCfg.type === "melee") {
@@ -575,7 +577,9 @@ export class CombatSystem {
     const artCfg = { ...cfg, isWeaponArt: true };
     const eye = g.player.getEyePosition();
     const baseDir = g.player.getLookDirection();
-    const muzzleWorld = g.weapons.getWorldMuzzlePos(g.pipeline.camera);
+    const muzzleWorld = g.localHero?.visible
+      ? g.localHero.getWorldMuzzlePos(g.weapons.getWorldMuzzlePos(g.pipeline.camera))
+      : g.weapons.getWorldMuzzlePos(g.pipeline.camera);
     const up = new THREE.Vector3(0, 1, 0);
 
     g.stats.shotsFired++;

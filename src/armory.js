@@ -4,6 +4,15 @@ import { applySkinToWeaponObject } from "./weapon-skins.js";
 
 const ARMORY_ITEMS = [
   {
+    key: "player_hero",
+    title: "墨影御卫 · 宋风青衫侠客",
+    subtitle: "主角本尊 · 5.2 万面精雕 / 玉竹斗笠 / 官窑山文甲 / 飞白披帛",
+    desc: "玩家化身本尊：36 边旋削翠烟玉竹反曲斗笠配鎏金宝顶与联珠笠沿，官窑泼墨青瓷覆面半甲、12 瓣立体莲花护心铜镜、背后斜挎狂草画卷筒与双缕 3D 飞白游墨仙带。实战中按 T 键可随时在第一人称精雕双手与第三人称越肩侠客视角间丝滑切换！",
+    camPos: [2.05, 1.38, -2.35],
+    target: [0, 1.02, 0],
+    scale: 1.05,
+  },
+  {
     key: "rifle",
     title: "墨锋 · 泼墨玉竹连铳",
     subtitle: "文房主战名器 · 泼墨金缮宣瓷 / 三节玉竹 / 游墨飘带",

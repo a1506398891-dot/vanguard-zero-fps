@@ -29,6 +29,7 @@ import { AchievementSystem } from "./achievements.js";
 import { CourtyardHazardSystem } from "./hazards.js";
 import { MultiplayerController } from "./multiplayer.js";
 import { StyleRankSystem } from "./style-rank.js";
+import { LocalHeroController } from "./hero-avatar.js";
 
 /**
  * 墨影先锋 VANGUARD ZERO — 主引擎装配与资产调度入口
@@ -136,6 +137,8 @@ class VanguardZeroGame {
         ["xuanwu", "./assets/models/enemy_xuanwu.glb", "玄武镇海巨像", false],
         ["medkit", "./assets/models/pickup_medkit.glb", "回春青瓷宝葫芦", true],
         ["ammo", "./assets/models/pickup_ammo.glb", "官仓青铜弹匣", true],
+        ["player_hero", "./assets/models/player_hero.glb", "墨影御卫 · 宋风侠客本尊", false],
+        ["player_arms_fp", "./assets/models/player_arms_fp.glb", "墨影侠客 · 第一人称双手护腕", false],
       ];
 
       for (let i = 0; i < assetList.length; i++) {
@@ -294,7 +297,7 @@ class VanguardZeroGame {
   _mergeArticulatedModel(srcRoot) {
     const root = srcRoot.clone(true);
     root.updateMatrixWorld(true);
-    const KEEP_SEPARATE = new Set(["OpticGlass", "HoloReticleRing", "HoloReticleDot", "OpticSideGlow"]);
+    const KEEP_SEPARATE = new Set(["OpticGlass", "HoloReticleRing", "HoloReticleDot", "OpticSideGlow", "Visor", "HeroTunicTorso", "HeroScarfCape"]);
 
     const mergeChildrenOf = (parent) => {
       const directMeshes = [];
@@ -350,7 +353,7 @@ class VanguardZeroGame {
   /** 预编译全部模型、武器与粒子池着色器，消除首帧射击/刷怪卡顿 */
   _prewarmShaders() {
     const tempNodes = [];
-    for (const key of ["drone", "mech", "crawler", "sniper", "boss", "xuanwu"]) {
+    for (const key of ["drone", "mech", "crawler", "sniper", "boss", "xuanwu", "player_hero"]) {
       const tpl = this.enemies?.templates?.[key] || this.models[key];
       if (tpl) {
         const c = tpl.clone(true);
@@ -415,6 +418,24 @@ class VanguardZeroGame {
     for (const id of WEAPON_ORDER) {
       if (this.models[id]) this.weapons.attachWeaponModel(id, this._mergeArticulatedModel(this.models[id]));
     }
+    if (this.models.player_arms_fp) {
+      this.weapons.attachArmsModel(this._mergeArticulatedModel(this.models.player_arms_fp));
+    }
+    // 装配本地玩家 5.2 万面第三人称精雕侠客化身（按材质合批保持 240 FPS，按 T 键实时切换越肩视角！）
+    if (this.models.player_hero) {
+      this.models.player_hero = this._mergeArticulatedModel(this.models.player_hero);
+    }
+    this.localHero = new LocalHeroController(this.pipeline.worldScene, this.models.player_hero, this.models);
+    this.player.cameraClipFn = (anchor, desired) => {
+      const seg = new THREE.Vector3().subVectors(desired, anchor);
+      const dist = seg.length();
+      if (dist < 0.05) return desired;
+      const hit = this.combat.raycastWorldAnalytical(anchor, seg.divideScalar(dist), dist + 0.35);
+      if (hit && hit.distance < dist) {
+        return anchor.clone().addScaledVector(seg, Math.max(0.55, hit.distance - 0.32));
+      }
+      return desired;
+    };
 
     // 注册非实心特效组跳过焦墨法线勾线预通道，确保墨雾/弹道/枪口火光丝滑无黑框
     this.pipeline.registerOutlineSkip(this.particles.vfxGroup);
@@ -490,6 +511,7 @@ class VanguardZeroGame {
     this.weapons.reset(false);
     this.applyAllBlessings();
     this.weapons.applySkin(this.settings.selectedSkin || "default");
+    this.localHero?.applySkin(this.settings.selectedSkin || "default");
     this.enemies.reset(0);
     this.hazards?.resetForWave(this.colliders);
     this.modes.startMode(this.activeModeId);
@@ -526,6 +548,7 @@ class VanguardZeroGame {
     this.weapons.reset(true);
     this.applyAllBlessings();
     this.weapons.applySkin(this.settings.selectedSkin || "default");
+    this.localHero?.applySkin(this.settings.selectedSkin || "default");
     if (saved.weaponStates) {
       for (const id of WEAPON_ORDER) {
         if (saved.weaponStates[id]) this.weapons.states[id] = { ...saved.weaponStates[id] };

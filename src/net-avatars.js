@@ -124,9 +124,9 @@ export class RemoteAvatarManager {
       av.name = name || av.name;
       av.isRival = isRival;
       av.halo.material = isRival ? this.mats.haloRival : this.mats.haloAlly;
-      av.visor.material = isRival ? this.mats.visorRival : this.mats.visorAlly;
-      av.torso.material = isRival ? this.mats.crimson : this.mats.celadon;
-      av.tassetFront.material = isRival ? this.mats.crimson : this.mats.celadon;
+      if (av.visor) av.visor.material = isRival ? this.mats.visorRival : this.mats.visorAlly;
+      if (av.tunicMesh) av.tunicMesh.material = isRival ? this.mats.crimson : this.mats.celadon;
+      if (av.tassetFront) av.tassetFront.material = isRival ? this.mats.crimson : this.mats.celadon;
       av.domPlate.el.className = `mp-plate ${isRival ? "rival" : "ally"}`;
       av.domPlate.nameEl.textContent = av.name.slice(0, 10);
       return av;
@@ -134,6 +134,105 @@ export class RemoteAvatarManager {
 
     const group = new THREE.Group();
     group.name = `RemoteWarrior_${peerId}`;
+
+    // 优先装配 5.2 万面 Blender 精雕「墨影侠客」全身模型（若尚未加载则平滑回退至程序化代理）
+    const heroTpl = this.game.models?.player_hero;
+    if (heroTpl) {
+      const heroClone = heroTpl.clone(true);
+      let visorMesh = null;
+      let tunicMesh = null;
+      heroClone.traverse((ch) => {
+        if (!ch.isMesh) return;
+        ch.castShadow = true;
+        ch.receiveShadow = false;
+        if (ch.name === "Visor") {
+          visorMesh = ch;
+          ch.material = isRival ? this.mats.visorRival : this.mats.visorAlly;
+        } else if (ch.name === "HeroTunicTorso") {
+          tunicMesh = ch;
+          ch.material = isRival ? this.mats.crimson : this.mats.celadon;
+        }
+      });
+      group.add(heroClone);
+
+      const legL = heroClone.getObjectByName("LegL") || new THREE.Group();
+      const legR = heroClone.getObjectByName("LegR") || new THREE.Group();
+      const shinL = heroClone.getObjectByName("ShinL") || null;
+      const shinR = heroClone.getObjectByName("ShinR") || null;
+      const torso = heroClone.getObjectByName("Torso") || heroClone;
+      const headPivot = heroClone.getObjectByName("Head") || new THREE.Group();
+      const scarf = heroClone.getObjectByName("HeroScarfCape") || new THREE.Group();
+      const weaponPivot = heroClone.getObjectByName("WeaponAnchor") || heroClone.getObjectByName("ArmR") || new THREE.Group();
+
+      const weaponMat = new THREE.MeshStandardMaterial({ color: WEAPON_TINT.rifle, roughness: 0.30, metalness: 0.68 });
+      const weaponGun = new THREE.Mesh(this.geo.weaponGun, weaponMat);
+      weaponGun.position.z = -0.24;
+      const weaponRail = new THREE.Mesh(this.geo.weaponRail, weaponMat);
+      weaponRail.position.z = -0.34;
+      weaponRail.visible = false;
+      const weaponBow = new THREE.Mesh(this.geo.weaponBow, this.mats.gilt);
+      weaponBow.position.set(0, 0.02, -0.44);
+      weaponBow.visible = false;
+      const weaponBladeGroup = new THREE.Group();
+      const bladeMesh = new THREE.Mesh(this.geo.weaponBlade, weaponMat);
+      bladeMesh.position.set(0, 0.14, -0.54);
+      bladeMesh.rotation.x = 0.30;
+      const guardMesh = new THREE.Mesh(this.geo.weaponGuard, this.mats.gilt);
+      guardMesh.position.set(0, 0.02, -0.10);
+      weaponBladeGroup.add(bladeMesh, guardMesh);
+      weaponBladeGroup.visible = false;
+      weaponPivot.add(weaponGun, weaponRail, weaponBow, weaponBladeGroup);
+
+      const halo = new THREE.Mesh(this.geo.halo, isRival ? this.mats.haloRival : this.mats.haloAlly);
+      halo.position.y = 0.04;
+      group.add(halo);
+      this.game.pipeline.registerOutlineSkip?.(halo);
+      this.game.pipeline.worldScene.add(group);
+      const domPlate = this._createDomPlate(name, isRival);
+
+      av = {
+        peerId,
+        name: name || "墨影侠客",
+        isRival,
+        group,
+        legL,
+        legR,
+        shinL,
+        shinR,
+        torso,
+        tunicMesh,
+        tassetFront: null,
+        scarf,
+        headPivot,
+        visor: visorMesh,
+        weaponPivot,
+        weaponGun,
+        weaponRail,
+        weaponBow,
+        weaponBladeGroup,
+        weaponMat,
+        halo,
+        domPlate,
+        pos: new THREE.Vector3(0, 0, 18),
+        targetPos: new THREE.Vector3(0, 0, 18),
+        yaw: 0,
+        targetYaw: 0,
+        pitch: 0,
+        targetPitch: 0,
+        hp: 100,
+        maxHp: 100,
+        shd: 100,
+        maxShd: 100,
+        alive: true,
+        weaponId: "rifle",
+        walkPhase: 0,
+        hitFlash: 0,
+        actionKick: 0,
+        initialized: false,
+      };
+      this.avatars.set(peerId, av);
+      return av;
+    }
 
     // 1. 双腿与云头战靴
     const legL = new THREE.Group();
@@ -447,11 +546,15 @@ export class RemoteAvatarManager {
         const swing = Math.sin(av.walkPhase) * 0.50;
         av.legL.rotation.x = swing;
         av.legR.rotation.x = -swing;
-        av.scarf.rotation.x = 0.28 + Math.abs(swing) * 0.48;
+        if (av.shinL) av.shinL.rotation.x = Math.max(0, -swing) * 0.55;
+        if (av.shinR) av.shinR.rotation.x = Math.max(0, swing) * 0.55;
+        if (av.scarf) av.scarf.rotation.x = 0.28 + Math.abs(swing) * 0.48;
       } else {
         av.legL.rotation.x *= 0.85;
         av.legR.rotation.x *= 0.85;
-        av.scarf.rotation.x = THREE.MathUtils.lerp(av.scarf.rotation.x, 0.20, smooth);
+        if (av.shinL) av.shinL.rotation.x *= 0.85;
+        if (av.shinR) av.shinR.rotation.x *= 0.85;
+        if (av.scarf) av.scarf.rotation.x = THREE.MathUtils.lerp(av.scarf.rotation.x, 0.20, smooth);
       }
 
       if (av.hitFlash > 0) {
