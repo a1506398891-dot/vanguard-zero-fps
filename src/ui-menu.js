@@ -755,6 +755,37 @@ export class MenuUIController {
       }
     });
 
+    // 右下角 6 兵器槽支持点击/触摸直切（手机、平板与键鼠均能一键直选任意兵器）
+    const slotMap = [
+      ["slot-1", "rifle"],
+      ["slot-2", "railgun"],
+      ["slot-3", "shotgun"],
+      ["slot-4", "rocket"],
+      ["slot-5", "modao"],
+      ["slot-6", "crossbow"],
+    ];
+    for (const [elId, wId] of slotMap) {
+      document.getElementById(elId)?.addEventListener("pointerdown", (e) => {
+        if (g.mode !== "playing") return;
+        e.preventDefault();
+        e.stopPropagation();
+        g.weapons?.switchWeapon(wId);
+        g.tutorial?.onWeaponSwitched();
+      });
+    }
+
+    // 浏览器切后台自动暂停单机战局并挂起 Web Audio；切回前台恢复音频引擎
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden) {
+        if (g.mode === "playing" && !g.mp?.active) {
+          this.setMode("paused");
+        }
+        g.sound?.suspendForBackground?.();
+      } else {
+        g.sound?.resumeFromBackground?.();
+      }
+    });
+
     // 全局键盘：改键监听 + 实战快捷键
     window.addEventListener("keydown", (e) => {
       if (this.rebindingAction) {

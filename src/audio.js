@@ -315,6 +315,26 @@ export class SoundEngine {
     }
   }
 
+  /** 浏览器标签页切到后台时自动挂起音频引擎，避免后台空播配乐与音符堆积 */
+  suspendForBackground() {
+    if (!this.ctx) return;
+    if (this.ctx.state === "running") {
+      this._suspendedByBg = true;
+      this.ctx.suspend?.().catch?.(() => {});
+    }
+  }
+
+  /** 标签页切回前台时自动恢复音频引擎并校准前瞻时钟 */
+  resumeFromBackground() {
+    if (!this.ctx || !this._suspendedByBg) return;
+    this._suspendedByBg = false;
+    if (this.ctx.state === "suspended") {
+      this.ctx.resume?.().then(() => {
+        this._nextNoteTime = this.ctx.currentTime + 0.08;
+      }).catch?.(() => {});
+    }
+  }
+
   /** 启动零卡顿前瞻调度器：按 D 羽五声音阶动态编织古琴、洞箫、战鼓与编钟 */
   _startDynamicBgm() {
     if (!this.ctx || this._bgmTimer) return;

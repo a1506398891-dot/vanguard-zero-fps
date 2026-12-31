@@ -94,6 +94,30 @@ export class CombatSystem {
     return { dist: maxD, targetName: null, isCritAim: false };
   }
 
+  /**
+   * 计算从枪口（第一/第三人称真实枪口）收敛到相机准星焦点的精准发射方向
+   * 彻底消除第三人称越肩视角下火箭弹与连弩羽箭的右偏视差！
+   */
+  _getConvergedLaunchDir(eye, baseDir, muzzleWorld, minDist = 4.8) {
+    const g = this.game;
+    const wHit = this.raycastWorldAnalytical(eye, baseDir, 150);
+    let bestDist = wHit ? wHit.distance : 150;
+    const jHit = g.hazards?.raycastJars(eye, baseDir, bestDist);
+    if (jHit && jHit.distance < bestDist) bestDist = jHit.distance;
+    if (g.mp?.isPvp()) {
+      const pHits = g.mp.avatars.raycastPlayersAnalytical(eye, baseDir, bestDist);
+      if (pHits.length > 0 && pHits[0].distance < bestDist) bestDist = pHits[0].distance;
+    }
+    const eHits = g.enemies.raycastEnemiesAnalytical(eye, baseDir, bestDist);
+    if (eHits.length > 0 && eHits[0].distance < bestDist) bestDist = eHits[0].distance;
+
+    const aimDist = Math.max(minDist, bestDist);
+    const aimPoint = eye.clone().addScaledVector(baseDir, aimDist);
+    const dir = aimPoint.sub(muzzleWorld);
+    if (dir.lengthSq() < 0.01) return baseDir.clone();
+    return dir.normalize();
+  }
+
   /** 结算单次命中/折臂/击杀奖励、残墨慢动作、书法大字与连斩朱砂印章 */
   processDamageResult(res, hitPoint, weaponCfg) {
     if (!res) return;
@@ -289,9 +313,9 @@ export class CombatSystem {
       return;
     }
 
-    // 0B. 穿云 · 诸葛连弩 -> 真实重力抛物线 + 穿透多敌羽箭！
+    // 0B. 穿云 · 诸葛连弩 -> 真实重力抛物线 + 穿透多敌羽箭（第三人称自动准星收敛，零视差偏弹！）
     if (weaponCfg.type === "crossbow") {
-      const dir = baseDir.clone();
+      const dir = this._getConvergedLaunchDir(eye, baseDir, muzzleWorld, 5.0);
       if (spread > 0.0001) {
         dir.x += (Math.random() - 0.5) * spread;
         dir.y += (Math.random() - 0.5) * spread;
@@ -388,9 +412,9 @@ export class CombatSystem {
       return;
     }
 
-    // 1. 惊雷 · 火龙出水巨筒 -> 发射实体高爆火箭弹
+    // 1. 惊雷 · 火龙出水巨筒 -> 发射实体高爆火箭弹（第三人称自动准星收敛，指哪打哪！）
     if (weaponCfg.type === "rocket") {
-      const dir = baseDir.clone();
+      const dir = this._getConvergedLaunchDir(eye, baseDir, muzzleWorld, 5.0);
       if (spread > 0.0001) {
         dir.x += (Math.random() - 0.5) * spread;
         dir.y += (Math.random() - 0.5) * spread;
@@ -588,7 +612,7 @@ export class CombatSystem {
     g.hud.pushFeed(`兵锋秘式 ·【${art.name}】释放！`, "#e2b24e");
 
     if (weaponId === "rifle") {
-      // 1. 墨锋连铳 · 墨针三连突：瞬发 3 发零扩散高速穿甲金墨连珠（1.35× 伤害，直击弱点！）
+      // 1. 墨锋连铳 · 墨针三连突：瞬发 3 发零扩散高速穿甲金墨连珠（1.35× 伤害，直击弱点，完整支持 PvP！）
       const needleDmg = Math.round(scaledDamage * 1.35);
       for (let i = 0; i < 3; i++) {
         const dir = baseDir.clone();
@@ -598,9 +622,14 @@ export class CombatSystem {
         const maxD = wHit ? wHit.distance : 160;
         const jHit = g.hazards?.raycastJars(eye, dir, maxD);
         if (jHit) g.hazards.detonateJar(jHit.jar);
+        const pvpHits = g.mp?.isPvp() ? g.mp.avatars.raycastPlayersAnalytical(eye, dir, maxD) : [];
         const eHits = g.enemies.raycastEnemiesAnalytical(eye, dir, maxD);
         let endPt = wHit ? wHit.point.clone() : eye.clone().addScaledVector(dir, 140);
-        if (eHits.length > 0) {
+        if (pvpHits.length > 0) {
+          endPt = pvpHits[0].point.clone();
+          g.stats.shotsHit++;
+          g.mp.reportPvpHit(pvpHits[0].peerId, Math.round(needleDmg * 0.55), pvpHits[0].isCrit, weaponId, pvpHits[0].point);
+        } else if (eHits.length > 0) {
           const h = eHits[0];
           endPt = h.point.clone();
           g.stats.shotsHit++;
@@ -615,14 +644,22 @@ export class CombatSystem {
           }
         }
         g.particles.spawnBulletTracer(muzzleWorld, endPt, 0xf0be46, 0.044, 3.8, 165);
+        g.mp?.broadcastVfx?.("tracer", { from: [muzzleWorld.x, muzzleWorld.y, muzzleWorld.z], to: [endPt.x, endPt.y, endPt.z], color: 0xf0be46 });
       }
     } else if (weaponId === "railgun") {
-      // 2. 破云神臂炮 · 观星贯日炮：全穿透超宽青金星束（1.55× 伤害 + 强硬直击退！）
+      // 2. 破云神臂炮 · 观星贯日炮：全穿透超宽青金星束（1.55× 伤害 + 强硬直击退，完整支持 PvP！）
       const starDmg = Math.round(scaledDamage * 1.55);
       const wHit = this.raycastWorldAnalytical(eye, baseDir, 165);
       const maxD = wHit ? wHit.distance : 165;
       const jHit = g.hazards?.raycastJars(eye, baseDir, maxD);
       if (jHit) g.hazards.detonateJar(jHit.jar);
+      if (g.mp?.isPvp()) {
+        const pvpHits = g.mp.avatars.raycastPlayersAnalytical(eye, baseDir, maxD);
+        for (const ph of pvpHits) {
+          g.stats.shotsHit++;
+          g.mp.reportPvpHit(ph.peerId, Math.round(starDmg * 0.55), ph.isCrit, weaponId, ph.point);
+        }
+      }
       const eHits = g.enemies.raycastEnemiesAnalytical(eye, baseDir, maxD);
       const endPt = wHit ? wHit.point.clone() : eye.clone().addScaledVector(baseDir, 155);
       const critMult = cfg.critMultiplier + (g.blessings?.qinglong_pierce || 0) * 0.45;
@@ -640,10 +677,12 @@ export class CombatSystem {
         }
       }
       g.particles.spawnRailgunBeam(muzzleWorld, endPt, 0xf0c248, 0x1a7f88);
+      g.mp?.broadcastVfx?.("railgun", { from: [muzzleWorld.x, muzzleWorld.y, muzzleWorld.z], to: [endPt.x, endPt.y, endPt.z], color: 0xf0c248 });
       if (wHit) g.particles.spawnInkDecal(wHit.point, wHit.normal, 1.05, 4.5, 0x121720);
     } else if (weaponId === "shotgun") {
-      // 3. 碎玉霹雳铳 · 碎玉震雷轰：12 丸宽扇翡翠震雷齐射 + 贴脸敌军震飞退却！
+      // 3. 碎玉霹雳铳 · 碎玉震雷轰：12 丸宽扇翡翠震雷齐射 + 安全碰撞裁剪水平击退（单发去重永不穿墙！）
       const blastDmg = Math.round(scaledDamage * 1.25);
+      const knockedIds = new Set();
       let anyHit = false;
       for (let p = 0; p < 12; p++) {
         const yawOff = ((p / 11) - 0.5) * 0.24;
@@ -658,9 +697,14 @@ export class CombatSystem {
           g.hazards.detonateJar(jHit.jar);
           anyHit = true;
         }
+        const pvpHits = g.mp?.isPvp() ? g.mp.avatars.raycastPlayersAnalytical(eye, dir, maxD) : [];
         const eHits = g.enemies.raycastEnemiesAnalytical(eye, dir, maxD);
         let endPt = wHit ? wHit.point.clone() : eye.clone().addScaledVector(dir, 40);
-        if (eHits.length > 0 && eHits[0].enemy?.alive) {
+        if (pvpHits.length > 0) {
+          endPt = pvpHits[0].point.clone();
+          anyHit = true;
+          g.mp.reportPvpHit(pvpHits[0].peerId, Math.round(blastDmg * 0.45), pvpHits[0].isCrit, weaponId, pvpHits[0].point);
+        } else if (eHits.length > 0 && eHits[0].enemy?.alive) {
           const h = eHits[0];
           endPt = h.point.clone();
           anyHit = true;
@@ -669,9 +713,10 @@ export class CombatSystem {
               staggerPower: 1.85,
               hitLimb: h.hitLimb,
             });
-            // 震雷击退敌军 1.6m（尤其克制贴脸赤蛊蛛鼎！）
-            if (h.enemy.alive && !h.enemy.spec.isBoss) {
-              h.enemy.group.position.addScaledVector(dir, 1.4);
+            // 安全水平碰撞裁剪击退（每名敌军单次秘式最多击退 1 次 1.8m，绝不轰入墙体或飞出边界！）
+            if (h.enemy.alive && !h.enemy.spec.isBoss && !knockedIds.has(h.enemy.id)) {
+              knockedIds.add(h.enemy.id);
+              g.enemies.tryKnockbackEnemy(h.enemy, dir, 1.8);
             }
             this.processDamageResult(res, h.point, artCfg);
           } else {
@@ -682,16 +727,28 @@ export class CombatSystem {
       }
       if (anyHit) g.stats.shotsHit++;
     } else if (weaponId === "rocket") {
-      // 4. 惊雷火龙筒 · 火龙三莲散：三连扇形莲苞火龙弹覆盖阵地！
+      // 4. 惊雷火龙筒 · 火龙三莲散：三连扇形莲苞火龙弹覆盖阵地（第三人称自动准星收敛 + 支持 PvP 溅射！）
       const triDmg = Math.round(scaledDamage * 0.78);
+      const launchBase = this._getConvergedLaunchDir(eye, baseDir, muzzleWorld, 5.2);
       for (const yawOff of [-0.14, 0, 0.14]) {
-        const dir = baseDir.clone().applyAxisAngle(up, yawOff).normalize();
+        const dir = launchBase.clone().applyAxisAngle(up, yawOff).normalize();
         g.particles.spawnRocket(muzzleWorld, dir, 40, triDmg, 5.8, (hitPos, dmg, splashR) => {
           g.particles.spawnExplosion(hitPos, 1.85, 0xd43022);
+          g.mp?.broadcastVfx?.("explosion", { to: [hitPos.x, hitPos.y, hitPos.z], scale: 1.85, color: 0xd43022 });
           g.particles.spawnInkDecal(hitPos, new THREE.Vector3(0, 1, 0), 1.35, 5.0, 0x10151c);
           g.sound.playExplosion(true, g.sound.computePan(hitPos, g.player.pos, g.player.yaw));
           g.hazards?.detonateInRadius(hitPos, splashR);
-          if (!g.mp?.isCoopGuest()) {
+          if (g.mp?.isPvp()) {
+            for (const av of g.mp.avatars.avatars.values()) {
+              if (!av.alive) continue;
+              const d = av.pos.distanceTo(hitPos);
+              if (d <= splashR + 0.8) {
+                g.stats.shotsHit++;
+                const falloff = Math.max(0.35, 1.0 - d / (splashR + 1.0));
+                g.mp.reportPvpHit(av.peerId, Math.round(dmg * falloff * 0.55), false, weaponId, av.pos.clone().add(new THREE.Vector3(0, 1.2, 0)));
+              }
+            }
+          } else if (!g.mp?.isCoopGuest()) {
             g.enemies.applySplashDamage(hitPos, splashR, dmg, null, (res) => {
               g.stats.shotsHit++;
               this.processDamageResult(res, res.enemy.group.position.clone().add(new THREE.Vector3(0, 1.4, 0)), artCfg);
@@ -700,7 +757,7 @@ export class CombatSystem {
         });
       }
     } else if (weaponId === "modao") {
-      // 5. 断墨陌刀 · 孤鸿斩月波：飞驰 20m 穿透弯月青金剑气波 + 沿途自动弹反敌弹！
+      // 5. 断墨陌刀 · 孤鸿斩月波：飞驰 20m 穿透弯月青金剑气波 + 沿途弹反敌弹 + PvP 远程斩击！
       const waveDmg = Math.round(scaledDamage * 1.45);
       g.particles.spawnBladeWave(eye, baseDir, 34, 20, waveDmg, (prevPos, nextPos, wave) => {
         const seg = new THREE.Vector3().subVectors(nextPos, prevPos);
@@ -711,6 +768,18 @@ export class CombatSystem {
         // 沿途 3.6m 范围自动弹反敌军飞弹 + 引爆火药坛！
         g.enemies.deflectNearbyProjectiles(nextPos, wave.dir, 3.6, (proj) => this.onProjectileDeflected(proj));
         g.hazards?.detonateInRadius(nextPos, 2.2);
+
+        if (g.mp?.isPvp()) {
+          for (const av of g.mp.avatars.avatars.values()) {
+            if (!av.alive || wave.hitIds.has(av.peerId)) continue;
+            const center = av.pos.clone().add(new THREE.Vector3(0, 1.1, 0));
+            if (center.distanceTo(nextPos) <= 1.75) {
+              wave.hitIds.add(av.peerId);
+              g.stats.shotsHit++;
+              g.mp.reportPvpHit(av.peerId, Math.round(wave.damage * 0.55), true, weaponId, center);
+            }
+          }
+        }
 
         const wHit = this.raycastWorldAnalytical(prevPos, segDir, dist + 0.35);
         for (const e of [...g.enemies.enemies]) {
@@ -738,11 +807,12 @@ export class CombatSystem {
         return false;
       });
     } else {
-      // 6. 穿云诸葛连弩 · 墨鹤五矢扇：瞬发 5 支扇形穿云羽箭齐射！
+      // 6. 穿云诸葛连弩 · 墨鹤五矢扇：瞬发 5 支准星收敛扇形穿云羽箭（支持 PvP 命中！）
       const fanDmg = Math.round(scaledDamage * 0.95);
       const pierceCritMult = cfg.critMultiplier + (g.blessings?.qinglong_pierce || 0) * 0.45;
+      const launchBase = this._getConvergedLaunchDir(eye, baseDir, muzzleWorld, 5.0);
       for (const yawOff of [-0.12, -0.06, 0, 0.06, 0.12]) {
-        const dir = baseDir.clone().applyAxisAngle(up, yawOff);
+        const dir = launchBase.clone().applyAxisAngle(up, yawOff);
         dir.y += 0.020;
         dir.normalize();
         g.particles.spawnArrow(muzzleWorld, dir, 54, cfg.arrowGravity || 11.5, fanDmg, cfg.maxPierce || 4, (prevPos, nextPos, arrow) => {
@@ -756,6 +826,15 @@ export class CombatSystem {
           if (jHit) {
             g.hazards.detonateJar(jHit.jar);
             return true;
+          }
+          if (g.mp?.isPvp()) {
+            const pHits = g.mp.avatars.raycastPlayersAnalytical(prevPos, segDir, maxD);
+            if (pHits.length > 0 && !arrow.hitIds.has(pHits[0].peerId)) {
+              arrow.hitIds.add(pHits[0].peerId);
+              g.stats.shotsHit++;
+              g.mp.reportPvpHit(pHits[0].peerId, Math.round(arrow.damage * 0.55), pHits[0].isCrit, weaponId, pHits[0].point);
+              return true;
+            }
           }
           const eHits = g.enemies.raycastEnemiesAnalytical(prevPos, segDir, maxD);
           for (const h of eHits) {

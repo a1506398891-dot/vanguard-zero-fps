@@ -333,8 +333,48 @@ export class EnemyManager {
     };
   }
 
+  /** 安全移除敌军实体并释放其克隆的 GPU 材质（保留模板共享几何体与贴图），防止长局游玩材质内存泄漏 */
+  _disposeEnemy(enemy) {
+    if (!enemy) return;
+    if (enemy.group) this.scene.remove(enemy.group);
+    if (Array.isArray(enemy.mats)) {
+      for (const item of enemy.mats) {
+        try {
+          item?.mat?.dispose?.();
+        } catch (_) {}
+      }
+      enemy.mats.length = 0;
+    }
+  }
+
+  /** 对非首领敌军施加带碰撞盒与边界裁剪的安全水平击退（彻底防止被震飞穿墙或掉出地图卡波！） */
+  tryKnockbackEnemy(enemy, pushDir, maxDist = 1.8) {
+    if (!enemy || !enemy.alive || enemy.spec.isBoss || !pushDir) return 0;
+    const hx = pushDir.x;
+    const hz = pushDir.z;
+    const hLen = Math.hypot(hx, hz);
+    if (hLen < 0.001) return 0;
+    const ux = hx / hLen;
+    const uz = hz / hLen;
+    const steps = 6;
+    const stepLen = maxDist / steps;
+    const lim = (this.colliders?.arena_half || 36) - (enemy.spec.radius || 0.8) - 0.6;
+    let moved = 0;
+    for (let s = 0; s < steps; s++) {
+      const nx = THREE.MathUtils.clamp(enemy.group.position.x + ux * stepLen, -lim, lim);
+      const nz = THREE.MathUtils.clamp(enemy.group.position.z + uz * stepLen, -lim, lim);
+      if (!enemy.spec.isFlying && this._collidesBox2D(nx, nz, enemy.spec.radius, enemy.group.position.y)) {
+        break;
+      }
+      enemy.group.position.x = nx;
+      enemy.group.position.z = nz;
+      moved += stepLen;
+    }
+    return moved;
+  }
+
   reset(startWave = 0) {
-    for (const e of this.enemies) this.scene.remove(e.group);
+    for (const e of this.enemies) this._disposeEnemy(e);
     for (const p of this.projectiles) p.mesh.visible = false;
     for (const pk of this.pickups) pk.mesh.visible = false;
     this.particles.clearSniperLasers();
@@ -734,7 +774,7 @@ export class EnemyManager {
       if (!seen.has(e.id)) {
         const deathPos = e.group.position.clone().add(new THREE.Vector3(0, e.spec.isFlying ? 0 : e.spec.height * 0.5, 0));
         this.particles.spawnExplosion(deathPos, e.spec.isBoss ? 2.2 : 1.0, 0xd43022);
-        this.scene.remove(e.group);
+        this._disposeEnemy(e);
         e.alive = false;
         this.enemies.splice(i, 1);
       }
@@ -825,7 +865,7 @@ export class EnemyManager {
         this.spawnPickup(Math.random() < 0.52 ? "medkit" : "ammo", dropPos);
       }
 
-      this.scene.remove(enemy.group);
+      this._disposeEnemy(enemy);
       const rawScore = (enemy.spec.score + (isCrit ? 50 : 0) + (dismembered ? 60 : 0)) * this.difficulty.scoreMult;
       const rawCredits = Math.round((enemy.spec.credits + (isCrit ? 15 : 0) + (dismembered ? 20 : 0)) * this.difficulty.creditMult);
       return {
@@ -1507,7 +1547,7 @@ export class EnemyManager {
             const blastPos = e.group.position.clone().add(new THREE.Vector3(0, 0.6, 0));
             this.particles.spawnExplosion(blastPos, 1.85, 0x269952);
             this.sound.playExplosion(true, this.sound.computePan(blastPos, playerPos, player.yaw));
-            this.scene.remove(e.group);
+            this._disposeEnemy(e);
             if (attackingCenser && onCenserHit) {
               onCenserHit(Math.round(e.spec.damage * 1.45));
             }

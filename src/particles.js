@@ -419,7 +419,7 @@ export class ParticleSystem {
     for (const ar of this.arrows) ar.mesh.visible = false;
     for (const l of this.laserPool) l.visible = false;
     for (const fz of this.fireZonePool) fz.grp.visible = false;
-    for (const fl of this.flyingLimbs) this.scene.remove(fl.mesh);
+    for (const fl of this.flyingLimbs) this._disposeFlyingLimb(fl);
     this.beams = [];
     this.bolts = [];
     this.rings = [];
@@ -702,7 +702,21 @@ export class ParticleSystem {
     });
   }
 
-  /** 机甲断肢飞出：实心 3D 手臂享有焦墨轮廓，伴随泼墨烟尘与朱砂金火星 */
+  /** 释放已飞出消散的 3D 断肢节点及其独立克隆材质，避免长局游玩产生 GPU 材质堆积 */
+  _disposeFlyingLimb(fl) {
+    if (!fl) return;
+    if (fl.mesh) this.scene.remove(fl.mesh);
+    if (Array.isArray(fl.clonedMats)) {
+      for (const m of fl.clonedMats) {
+        try {
+          m?.dispose?.();
+        } catch (_) {}
+      }
+      fl.clonedMats.length = 0;
+    }
+  }
+
+  /** 机甲断肢飞出：实心 3D 手臂享有焦墨轮廓，伴随泼墨烟尘与朱砂金火星（独立克隆材质与宿主解耦） */
   spawnFlyingLimb(limbNode, impulseDir) {
     if (!limbNode) return;
     const worldPos = new THREE.Vector3();
@@ -712,6 +726,22 @@ export class ParticleSystem {
     limbNode.matrixWorld.decompose(worldPos, worldQuat, worldScale);
 
     const detached = limbNode.clone(true);
+    const clonedMats = [];
+    detached.traverse((c) => {
+      if (c.isMesh && c.material) {
+        if (Array.isArray(c.material)) {
+          c.material = c.material.map((m) => {
+            const cm = m.clone();
+            clonedMats.push(cm);
+            return cm;
+          });
+        } else {
+          const cm = c.material.clone();
+          clonedMats.push(cm);
+          c.material = cm;
+        }
+      }
+    });
     detached.position.copy(worldPos);
     detached.quaternion.copy(worldQuat);
     detached.scale.copy(worldScale);
@@ -725,6 +755,7 @@ export class ParticleSystem {
 
     this.flyingLimbs.push({
       mesh: detached,
+      clonedMats,
       vel,
       rotVel: new THREE.Vector3((Math.random() - 0.5) * 14, (Math.random() - 0.5) * 14, (Math.random() - 0.5) * 14),
       life: 2.4,
@@ -1040,7 +1071,7 @@ export class ParticleSystem {
       const fl = this.flyingLimbs[i];
       fl.life -= dt;
       if (fl.life <= 0) {
-        this.scene.remove(fl.mesh);
+        this._disposeFlyingLimb(fl);
         this.flyingLimbs.splice(i, 1);
       } else {
         fl.vel.y -= 20.0 * dt;

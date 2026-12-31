@@ -513,6 +513,20 @@ export class RenderPipeline {
     this.shieldBreakFlash = 0;
     this.chromaticBoost = 0;
 
+    this.contextLost = false;
+    this.onContextRestored = null;
+    canvas.addEventListener("webglcontextlost", (e) => {
+      e.preventDefault();
+      this.contextLost = true;
+      console.warn("[WebGL] Context lost — awaiting restore.");
+    });
+    canvas.addEventListener("webglcontextrestored", () => {
+      this.contextLost = false;
+      this.syncSettings();
+      this.onContextRestored?.();
+      console.log("[WebGL] Context restored cleanly.");
+    });
+
     this.syncSettings();
     window.addEventListener("resize", () => this.onResize());
   }
@@ -832,6 +846,7 @@ export class RenderPipeline {
   }
 
   render(dt, elapsed, scopeBlend = 0, sprinting = false, slowMoBlend = 0, lowHpBlend = 0) {
+    if (this.contextLost) return;
     if (this.reactorLight) {
       this.reactorLight.intensity = 13 + Math.sin(elapsed * 2.4) * 3.5;
     }

@@ -89,6 +89,10 @@ export class HUDManager {
     this.audioSubtitlesEnabled = false;
     this._subtitleThrottle = new Map();
     this._lastBlessingsKey = "";
+    // 脏检查缓存与 30Hz 雷达重绘节流，避免 240 FPS 下每帧无谓重算浏览器样式与重画小地图
+    this._domCache = {};
+    this._radarAccum = 0.05;
+    this._radarDraws = 0;
 
     // 预分配 12 个复用伤害数字 DOM 池
     this.dmgPool = [];
@@ -309,30 +313,53 @@ export class HUDManager {
     }
   }
 
+  _setText(key, el, val) {
+    if (!el) return;
+    const str = String(val);
+    if (this._domCache[key] !== str) {
+      this._domCache[key] = str;
+      el.textContent = str;
+    }
+  }
+
+  _setWidth(key, el, pctStr) {
+    if (!el) return;
+    if (this._domCache[key] !== pctStr) {
+      this._domCache[key] = pctStr;
+      el.style.width = pctStr;
+    }
+  }
+
   update(dt, realDt, player, weapons, enemies, stats, scopeBlend, slowMoBlend = 0, scopeRangeInfo = null, extra = null) {
     this.fpsAccum += realDt;
     this.fpsFrames++;
     if (this.fpsAccum >= 0.4) {
       this.fpsDisplay = Math.round(this.fpsFrames / this.fpsAccum);
-      this.el.fpsVal.textContent = `${this.fpsDisplay} FPS`;
+      this._setText("fps", this.el.fpsVal, `${this.fpsDisplay} FPS`);
       this.fpsAccum = 0;
       this.fpsFrames = 0;
     }
 
-    // 生命、护盾与开局 3 秒护体罡气无敌提示
-    this.el.hpBar.style.width = `${Math.max(0, (player.health / player.maxHealth) * 100)}%`;
-    this.el.hpText.textContent = `${Math.ceil(player.health)}/${player.maxHealth}`;
-    this.el.shieldBar.style.width = `${Math.max(0, (player.shield / player.maxShield) * 100)}%`;
-    this.el.shieldText.textContent = `${Math.ceil(player.shield)}/${player.maxShield}`;
+    // 生命、护盾与开局 3 秒护体罡气无敌提示（全部走脏检查缓存，数值不变零 DOM 写入！）
+    const hpPct = `${Math.max(0, (player.health / Math.max(1, player.maxHealth)) * 100).toFixed(1)}%`;
+    const shdPct = `${Math.max(0, (player.shield / Math.max(1, player.maxShield)) * 100).toFixed(1)}%`;
+    this._setWidth("hpW", this.el.hpBar, hpPct);
+    this._setText("hpT", this.el.hpText, `${Math.ceil(player.health)}/${player.maxHealth}`);
+    this._setWidth("shdW", this.el.shieldBar, shdPct);
+    this._setText("shdT", this.el.shieldText, `${Math.ceil(player.shield)}/${player.maxShield}`);
     if (this.el.invulnTag) {
       const inv = player.spawnInvulnTimer > 0.02;
       const chill = !inv && (player.chillTimer || 0) > 0.02;
-      this.el.invulnTag.classList.toggle("hidden", !inv && !chill);
-      this.el.invulnTag.classList.toggle("chill", chill);
+      const tagState = inv ? 1 : chill ? 2 : 0;
+      if (this._domCache.invState !== tagState) {
+        this._domCache.invState = tagState;
+        this.el.invulnTag.classList.toggle("hidden", tagState === 0);
+        this.el.invulnTag.classList.toggle("chill", tagState === 2);
+      }
       if (inv) {
-        this.el.invulnTag.textContent = `护体罡气无敌 · ${player.spawnInvulnTimer.toFixed(1)}s`;
+        this._setText("invT", this.el.invulnTag, `护体罡气无敌 · ${player.spawnInvulnTimer.toFixed(1)}s`);
       } else if (chill) {
-        this.el.invulnTag.textContent = `玄武寒霜迟缓 ${player.chillTimer.toFixed(1)}s · 按 E 瞬步破冰`;
+        this._setText("invT", this.el.invulnTag, `玄武寒霜迟缓 ${player.chillTimer.toFixed(1)}s · 按 E 瞬步破冰`);
       }
     }
 
@@ -341,25 +368,31 @@ export class HUDManager {
       const cd = player.dashCooldown || 0;
       const maxCd = player.dashMaxCooldown || 2.8;
       const readyPct = cd <= 0.01 ? 100 : Math.round((1 - cd / maxCd) * 100);
-      this.el.dashBar.style.width = `${readyPct}%`;
-      this.el.dashText.textContent = cd <= 0.01 ? "E 瞬步就绪" : `瞬步 ${cd.toFixed(1)}s`;
+      this._setWidth("dashW", this.el.dashBar, `${readyPct}%`);
+      this._setText("dashT", this.el.dashText, cd <= 0.01 ? "E 瞬步就绪" : `瞬步 ${cd.toFixed(1)}s`);
     }
     if (this.el.artBar && this.el.artText) {
       const art = weapons.getArtSpec?.(weapons.currentId);
       const acd = weapons.artCooldown || 0;
       const amax = weapons.artMaxCooldown || art?.cooldown || 5.5;
       const aPct = acd <= 0.01 ? 100 : Math.round((1 - acd / amax) * 100);
-      this.el.artBar.style.width = `${aPct}%`;
+      this._setWidth("artW", this.el.artBar, `${aPct}%`);
       const aReady = acd <= 0.01;
-      this.el.artText.textContent = aReady ? `F ${art?.name || "兵锋秘式"}` : `秘式 ${acd.toFixed(1)}s`;
-      this.el.artWrap?.classList.toggle("ready", aReady);
+      this._setText("artT", this.el.artText, aReady ? `F ${art?.name || "兵锋秘式"}` : `秘式 ${acd.toFixed(1)}s`);
+      if (this._domCache.artReady !== aReady) {
+        this._domCache.artReady = aReady;
+        this.el.artWrap?.classList.toggle("ready", aReady);
+      }
     }
     if (this.el.qiBar && this.el.qiText) {
       const pct = Math.min(100, Math.round(((player.qi || 0) / (player.maxQi || 100)) * 100));
-      this.el.qiBar.style.width = `${pct}%`;
+      this._setWidth("qiW", this.el.qiBar, `${pct}%`);
       const ready = pct >= 100;
-      this.el.qiText.textContent = ready ? "Q 泼墨江山!" : `墨韵 ${pct}%`;
-      this.el.qiWrap?.classList.toggle("ready", ready);
+      this._setText("qiT", this.el.qiText, ready ? "Q 泼墨江山!" : `墨韵 ${pct}%`);
+      if (this._domCache.qiReady !== ready) {
+        this._domCache.qiReady = ready;
+        this.el.qiWrap?.classList.toggle("ready", ready);
+      }
     }
 
     // 第 15 轮 · 水墨画境评阶（脏检查仅在数值或招式标签变化时更新 DOM，零帧耗！）
@@ -407,31 +440,47 @@ export class HUDManager {
     const cfg = weapons.config;
     const st = weapons.state;
     const maxMag = weapons.getMagSize();
-    this.el.weaponName.textContent = cfg.name;
+    this._setText("wName", this.el.weaponName, cfg.name);
     if (cfg.isMelee) {
-      this.el.ammoCur.textContent = "∞";
-      this.el.ammoCur.classList.remove("low");
-      this.el.ammoRes.textContent = weapons.isGuarding() ? "横刀格挡弹反中" : "左斩 · 右挡弹反";
+      this._setText("ammoC", this.el.ammoCur, "∞");
+      if (this._domCache.ammoLow !== false) {
+        this._domCache.ammoLow = false;
+        this.el.ammoCur.classList.remove("low");
+      }
+      this._setText("ammoR", this.el.ammoRes, weapons.isGuarding() ? "横刀格挡弹反中" : "左斩 · 右挡弹反");
     } else {
-      this.el.ammoCur.textContent = st.ammo;
-      this.el.ammoCur.classList.toggle("low", st.ammo <= Math.ceil(maxMag * 0.25));
-      this.el.ammoRes.textContent = `/ ${st.reserve}`;
+      this._setText("ammoC", this.el.ammoCur, st.ammo);
+      const isLow = st.ammo <= Math.ceil(maxMag * 0.25);
+      if (this._domCache.ammoLow !== isLow) {
+        this._domCache.ammoLow = isLow;
+        this.el.ammoCur.classList.toggle("low", isLow);
+      }
+      this._setText("ammoR", this.el.ammoRes, `/ ${st.reserve}`);
     }
 
-    for (const [id, el] of Object.entries(this.el.slots)) {
-      if (el) el.classList.toggle("active", weapons.currentId === id);
+    if (this._domCache.activeSlot !== weapons.currentId) {
+      this._domCache.activeSlot = weapons.currentId;
+      for (const [id, el] of Object.entries(this.el.slots)) {
+        if (el) el.classList.toggle("active", weapons.currentId === id);
+      }
     }
 
     // 换弹条与弹尽提示
-    this.el.reloadBarWrap.classList.toggle("hidden", !weapons.reloading);
+    if (this._domCache.reloading !== weapons.reloading) {
+      this._domCache.reloading = weapons.reloading;
+      this.el.reloadBarWrap.classList.toggle("hidden", !weapons.reloading);
+    }
     if (weapons.reloading) {
-      this.el.reloadBarFill.style.width = `${Math.min(100, weapons.reloadProgress * 100)}%`;
+      this._setWidth("relW", this.el.reloadBarFill, `${Math.min(100, weapons.reloadProgress * 100).toFixed(1)}%`);
     }
     if (this.el.lowAmmoHint) {
       const showEmpty = !cfg.isMelee && !weapons.reloading && st.ammo === 0;
-      this.el.lowAmmoHint.classList.toggle("hidden", !showEmpty);
+      if (this._domCache.showEmpty !== showEmpty) {
+        this._domCache.showEmpty = showEmpty;
+        this.el.lowAmmoHint.classList.toggle("hidden", !showEmpty);
+      }
       if (showEmpty) {
-        this.el.lowAmmoHint.textContent = st.reserve > 0 ? "弹尽 · 按 R 装填弹匣" : "备弹耗尽 · 切换其他兵器";
+        this._setText("emptyT", this.el.lowAmmoHint, st.reserve > 0 ? "弹尽 · 按 R 装填弹匣" : "备弹耗尽 · 切换其他兵器");
       }
     }
 
@@ -452,13 +501,21 @@ export class HUDManager {
       }
     }
 
-    // 波次 / 剩余敌数 / 分数 / 信用点
+    // 波次 / 剩余敌数 / 分数 / 信用点（脏检查避免 240 FPS 重复写 DOM）
     const leftCount = enemies.enemies.length + enemies.pendingSpawns.length;
-    this.el.waveNum.textContent = `第 ${Math.max(1, enemies.wave)} 波`;
-    this.el.enemiesLeft.textContent = `${leftCount}`;
-    this.el.scoreVal.textContent = stats.score.toLocaleString();
-    if (this.el.creditsVal) this.el.creditsVal.textContent = `${stats.credits} CR`;
-    this.el.killsVal.textContent = stats.kills;
+    this._setText("waveN", this.el.waveNum, `第 ${Math.max(1, enemies.wave)} 波`);
+    this._setText("eLeft", this.el.enemiesLeft, leftCount);
+    this._setText("scoreV", this.el.scoreVal, stats.score.toLocaleString());
+    this._setText("credV", this.el.creditsVal, `${stats.credits} CR`);
+    this._setText("killV", this.el.killsVal, stats.kills);
+
+    // 准星锁敌态微高亮（30Hz 解析检测直传，瞄准敌军/弱点即时给手感反馈！）
+    const aimState = extra?.aimState || 0; // 0=无目标, 1=锁定敌军, 2=锁定弱点破心
+    if (this._domCache.aimState !== aimState) {
+      this._domCache.aimState = aimState;
+      this.el.crosshair.classList.toggle("on-target", aimState >= 1);
+      this.el.crosshair.classList.toggle("on-crit", aimState >= 2);
+    }
 
     // 动态准星扩散 + 狙击/火箭筒光学镜（脏检查 + GPU transform 缩放，彻底消除开镜重绘掉帧！）
     const gap = Math.round(7 + weapons.currentSpread * 380);
@@ -634,7 +691,13 @@ export class HUDManager {
       }
     }
 
-    this._drawRadar(player, enemies, extra?.censerPos || null, extra?.jarPositions || null, extra?.remotePlayers || null);
+    // 墨盘罗盘限频至 30Hz（每 33ms 刷新一次，视觉丝滑且直接省下 87.5% 的 2D Canvas 重绘开销！）
+    this._radarAccum += realDt;
+    if (this._radarAccum >= 0.033) {
+      this._radarAccum = 0;
+      this._radarDraws++;
+      this._drawRadar(player, enemies, extra?.censerPos || null, extra?.jarPositions || null, extra?.remotePlayers || null);
+    }
   }
 
   _drawRadar(player, enemies, censerPos = null, jarPositions = null, remotePlayers = null) {

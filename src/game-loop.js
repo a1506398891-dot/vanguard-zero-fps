@@ -16,8 +16,13 @@ export class GameLoop {
     this._bgDirty = true;
     this._bgResetCamera = true;
     this.worldRenderCount = 0;
+    this._aimCheckAccum = 0;
+    this._aimState = 0;
 
     window.addEventListener("resize", () => this.requestBackgroundRender(this.game.mode === "menu"));
+    if (this.game.pipeline) {
+      this.game.pipeline.onContextRestored = () => this.requestBackgroundRender(this.game.mode === "menu");
+    }
   }
 
   /** 请求在非战斗态按需重绘 1 帧 3D 山水背景（切图/调画质/resize 时触发，其余时刻 0 耗电） */
@@ -91,10 +96,18 @@ export class GameLoop {
       }
       g.pipeline.weaponPass.enabled = !showThirdPerson;
 
-      // 开镜状态下执行 <0.01ms 解析测距
+      // 开镜状态下执行 <0.01ms 解析测距；非开镜状态 30Hz 轻量锁敌检测驱动准星微高亮
       let scopeRangeInfo = null;
       if (scopeBlend > 0.12) {
         scopeRangeInfo = g.combat.sampleScopeRange(g.player.getEyePosition(), g.player.getLookDirection());
+        this._aimState = scopeRangeInfo?.targetName ? (scopeRangeInfo.isCritAim ? 2 : 1) : 0;
+      } else {
+        this._aimCheckAccum += realDt;
+        if (this._aimCheckAccum >= 0.033) {
+          this._aimCheckAccum = 0;
+          const info = g.combat.sampleScopeRange(g.player.getEyePosition(), g.player.getLookDirection());
+          this._aimState = info?.targetName ? (info.isCritAim ? 2 : 1) : 0;
+        }
       }
 
       g.enemies.update(worldDt, g.player, g.weapons, {
@@ -142,6 +155,7 @@ export class GameLoop {
         remotePlayers: g.mp?.isActive() ? g.mp.avatars.getRadarEntries() : [],
         blessings: g.blessings || {},
         styleRank: styleBuffs,
+        aimState: this._aimState,
       });
 
       const hpRatio = g.player.health / Math.max(1, g.player.maxHealth);
