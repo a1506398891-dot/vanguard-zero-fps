@@ -6,17 +6,17 @@ const ARMORY_ITEMS = [
   {
     key: "player_hero",
     title: "墨影御卫 · 宋风青衫侠客",
-    subtitle: "主角本尊 · 5.2 万面精雕 / 玉竹斗笠 / 官窑山文甲 / 飞白披帛",
-    desc: "玩家化身本尊：36 边旋削翠烟玉竹反曲斗笠配鎏金宝顶与联珠笠沿，官窑泼墨青瓷覆面半甲、12 瓣立体莲花护心铜镜、背后斜挎狂草画卷筒与双缕 3D 飞白游墨仙带。实战中按 T 键可随时在第一人称精雕双手与第三人称越肩侠客视角间丝滑切换！",
-    camPos: [2.05, 1.38, -2.35],
+    subtitle: "玄青斗笠 / 金羽披肩 / 朱绫双尾",
+    desc: "三十六根笠骨撑起玄青斗笠，披肩背面绣有金羽纹。按 T 切换越肩视角，奔跑时可看到分片衣摆与双尾朱绫随步伐摆动。",
+    camPos: [2.32, 1.51, -2.76],
     target: [0, 1.02, 0],
     scale: 1.05,
   },
   {
     key: "rifle",
-    title: "墨锋 · 泼墨玉竹连铳",
-    subtitle: "文房主战名器 · 泼墨金缮宣瓷 / 三节玉竹 / 游墨飘带",
-    desc: "瓜棱泼墨山水金缮宣瓷机匣配三节翠烟玉竹护筒、双缕 3D 飞白游墨飘带、狂草手卷弹匣、蘸墨狼毫拉栓与宋式月洞云桥望山，匣尾嵌寿山朱砂落款方印。",
+    title: "墨锋 · 青瓷机关连铳",
+    subtitle: "卷云嵌金 / 月洞望山 / 弧形弹匣",
+    desc: "青瓷护筒外覆两片弧形护翼，机匣两侧嵌金丝卷云纹。月洞望山内的朱砂点用于瞄准，左侧拉栓与下方弧形弹匣可独立活动。",
     camPos: [1.05, 0.34, 0.86],
     target: [0, 0.03, -0.10],
     scale: 1.32,
@@ -69,9 +69,9 @@ const ARMORY_ITEMS = [
   {
     key: "mech",
     title: "镇岳机关甲士",
-    subtitle: "宋式山文铜甲 · 朱砂靠旗 / 双臂构件可崩落",
-    desc: "古法青铜山文札甲、凤翅鎏金兜鍪、背后交叉朱砂靠旗、左持虎头铜盾火铳、右悬转轮神机连弩，兜鍪朱目为 2.2× 破心弱点。",
-    camPos: [2.9, 2.0, 3.3],
+    subtitle: "双角兽面 / 层叠札甲 / 三管臂铳",
+    desc: "鎏金双角下方的朱目是甲士弱点。盾臂和三管臂铳可以分别击落，胸前的青玉圆盘是护心甲。",
+    camPos: [2.15, 2.18, 4.06],
     target: [0, 1.35, 0],
     scale: 1.0,
   },
@@ -96,9 +96,9 @@ const ARMORY_ITEMS = [
   {
     key: "drone",
     title: "墨家机关木鸢",
-    subtitle: "空域巡弋 · 竹木宣绢展翼 / 双风车旋翼",
-    desc: "取意《墨子》飞天木鸢，乌木雕羽鸢身配宣纸竹骨展翼、翼中双风车机关旋翼与三叉青绿折扇尾羽，胸前朱砂灵珠为核心弱点。",
-    camPos: [1.55, 0.85, 1.75],
+    subtitle: "金喙 / 双旋翼 / 青羽长尾",
+    desc: "木鸢的双翼各有八枚覆羽，内藏反向旋转的风轮。瞄准金喙下的赤色核心，能在它俯冲前造成暴击。",
+    camPos: [1.24, 1.02, 2.95],
     target: [0, 0.0, 0],
     scale: 1.1,
   },
@@ -148,7 +148,7 @@ export class ArmoryViewer {
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
 
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(0xe6dfd0);
+    this.scene.background = null;
     if (envTexture) {
       this.scene.environment = envTexture;
       this.scene.environmentIntensity = 1.15;
@@ -169,7 +169,21 @@ export class ArmoryViewer {
     this.scene.add(rim);
     this.scene.add(new THREE.HemisphereLight(0xf3ebdb, 0x454d58, 1.05));
 
-    this.grid = new THREE.GridHelper(10, 20, 0x48525d, 0xc7bfb0);
+    const fill = new THREE.DirectionalLight(0xffedda, 2.8);
+    fill.position.set(3, 4, -4);
+    this.scene.add(fill);
+    this.grid = new THREE.Group();
+    const base = new THREE.Mesh(new THREE.CylinderGeometry(1,1.035,.055,96),
+      new THREE.MeshStandardMaterial({color:0x24404a, metalness:.42, roughness:.5}));
+    base.position.y = -.03;
+    this.grid.add(base);
+    for(const radius of [.83,.88,1.012]) {
+      const rim = new THREE.Mesh(new THREE.TorusGeometry(radius,radius>1?.012:.0038,6,96),
+        new THREE.MeshStandardMaterial({color:0xd8a95a,metalness:.68,roughness:.38}));
+      rim.rotation.x = Math.PI/2;
+      rim.position.y = radius>1?-.026:0;
+      this.grid.add(rim);
+    }
     this.grid.position.y = -0.35;
     this.scene.add(this.grid);
 
@@ -178,6 +192,8 @@ export class ArmoryViewer {
     this.currentObj = null;
     this.stats = { meshes: 0, triangles: 0 };
     this.animT = 0;
+    this.sizeObserver = new ResizeObserver(() => this.resize());
+    this.sizeObserver.observe(this.canvas);
   }
 
   getItems() {
@@ -218,6 +234,12 @@ export class ArmoryViewer {
 
     const clone = tpl.clone(true);
     clone.scale.setScalar(info.scale);
+    if (info.key === "player_hero" && this.models.rifle) {
+      const weapon = this.models.rifle.clone(true);
+      weapon.position.set(0, .02, -.04);
+      weapon.scale.setScalar(1.02);
+      clone.getObjectByName("WeaponAnchor")?.add(weapon);
+    }
 
     let meshes = 0;
     let triangles = 0;
@@ -241,6 +263,8 @@ export class ArmoryViewer {
       applySkinToHeroObject(clone, this.activeSkin);
     }
     this.grid.position.y = isWeapon ? -0.34 : info.key === "drone" ? -0.6 : 0;
+    this.grid.visible = !isWeapon && info.key !== "drone" && info.key !== "zhuque";
+    this.grid.scale.setScalar(info.key==="player_hero" ? .68 : info.key==="mech" ? 1.05 : Math.max(.6,info.target[1]*.75));
 
     this.camera.position.set(...info.camPos);
     this.controls.target.set(...info.target);
@@ -276,10 +300,13 @@ export class ArmoryViewer {
   }
 
   resize() {
-    const rect = this.canvas.parentElement.getBoundingClientRect();
+    const rect = this.canvas.getBoundingClientRect();
     if (rect.width < 10 || rect.height < 10) return;
     this.renderer.setSize(rect.width, rect.height, false);
     this.camera.aspect = rect.width / rect.height;
+    const wide = ["drone","rifle","rocket","shotgun","modao","crossbow","railgun","zhuque"].includes(this.currentKey);
+    // Leave room for the wings and weapon stocks on portrait screens.
+    this.camera.zoom = Math.min(1, this.camera.aspect / (wide ? 1.6 : .8));
     this.camera.updateProjectionMatrix();
   }
 

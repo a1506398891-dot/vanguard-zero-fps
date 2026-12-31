@@ -90,7 +90,8 @@ export class MenuUIController {
     document.getElementById("armory-title").textContent = info.title;
     document.getElementById("armory-desc").textContent = info.desc;
     document.getElementById("armory-stats").textContent =
-      `网格部件: ${g.armory.stats.meshes} 个  |  三角面片: ${g.armory.stats.triangles.toLocaleString()} tris  |  PBR: Albedo + Roughness + Normal + Emissive`;
+      `${g.armory.stats.meshes} 个网格 · ${g.armory.stats.triangles.toLocaleString()} 个三角面 · 实时光照`;
+    if (g.armory.active) requestAnimationFrame(() => g.armory.resize());
   }
 
   toggleArmoryTab(tab) {

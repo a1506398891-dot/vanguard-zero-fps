@@ -1,6 +1,21 @@
-# 墨影先锋 · 画境版
+# 墨影先锋 · 精铸版
 
-在 [Vanguard Zero FPS](https://github.com/a1506398891-dot/vanguard-zero-fps/tree/1c68bc7fb6b4bb6ff75ccc23a5239ac4a58243e5) 的基础上制作。本包为静态网页源码，可直接用于 GitHub Pages，保留原游戏的武器、模式、存档、联机入口和触控。
+基于 [Vanguard Zero FPS 画境版](https://github.com/a1506398891-dot/vanguard-zero-fps/tree/cf8b834f06b9c648f5f5784edbc9dde461531f08) 制作。本包为静态网页源码，可直接用于 GitHub Pages，保留原游戏的武器、模式、存档、联机入口和触控。
+
+## 新模型
+
+可在主菜单的兵器谱中旋转、缩放或打开线框检查模型。实战中按 T 切换到第三人称，按 1 装备墨锋。甲士的弱点位于头盔，木鸢的弱点在金喙下方。
+
+| 资源 | 三角面数 | 主要可动部分 |
+| --- | ---: | --- |
+| player_hero.glb | 49,580 | 躯干、头部、四肢、左右衣摆、披帛和武器挂点 |
+| weapon_rifle.glb | 22,536 | 弹匣和拉栓，另有瞄点和枪口定位 |
+| enemy_mech.glb | 22,600 | 躯干、腿、可脱落的盾臂和炮臂 |
+| enemy_drone.glb | 10,352 | 反向旋转的双风轮 |
+
+四个文件均位于 `assets/models/`，可单独导入支持 glTF 2.0 的建模软件。关联动画由游戏代码驱动。其他兵器与敌人沿用画境版。云海墨山与月夜青黛的主塔木构由 `src/pavilion.js` 在加载地图时创建。
+
+网页直接使用成品 GLB。需要调整生成参数时，在源码根目录执行 `node tools/forge.mjs`（使用 Node.js 22 或更新版本），脚本会覆盖上表四个文件。生成器直接引用本项目随附的 Three.js，贴图内嵌于模型。若用外部建模软件修改过模型，请先保存副本。
 
 ## 运行
 

@@ -1,4 +1,5 @@
 import { shadePaving } from "./courtyard.js";
+import { addJoinery } from "./pavilion.js";
 import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { DRACOLoader } from "three/addons/loaders/DRACOLoader.js";
@@ -224,6 +225,7 @@ class VanguardZeroGame {
       p = Promise.all([fetch(cfg.collidersUrl), this.loader.loadAsync(cfg.modelUrl)]).then(async ([colResp, gltf]) => {
         const colliders = await colResp.json();
         const merged = this._mergeStaticGroupByMaterial(gltf.scene);
+        addJoinery(merged, cfg.id);
         shadePaving(merged, colliders, this.pipeline.inkPass.uniforms.uPainted);
         const loaded = { mesh: merged, colliders };
         this.mapCache.set(cfg.id, loaded);
@@ -330,6 +332,8 @@ class VanguardZeroGame {
   /** 在保留关节层级（Torso/ArmL/Weakpoint/OpticGlass 等）的前提下合批同层级静态部件 */
   _mergeArticulatedModel(srcRoot) {
     const root = srcRoot.clone(true);
+    // These GLBs are batched by joint at export. Keep indices and baked vertex shading.
+    if (root.children[0]?.userData.forged) return root;
     root.updateMatrixWorld(true);
     const KEEP_SEPARATE = new Set(["OpticGlass", "HoloReticleRing", "HoloReticleDot", "OpticSideGlow", "Visor", "HeroTunicTorso", "HeroScarfCape"]);
 
@@ -455,7 +459,7 @@ class VanguardZeroGame {
     if (this.models.player_arms_fp) {
       this.weapons.attachArmsModel(this._mergeArticulatedModel(this.models.player_arms_fp));
     }
-    // 装配本地玩家 5.2 万面第三人称精雕侠客化身（按材质合批保持 240 FPS，按 T 键实时切换越肩视角！）
+    // 装配第三人称侠客。按 T 切换越肩视角。
     if (this.models.player_hero) {
       this.models.player_hero = this._mergeArticulatedModel(this.models.player_hero);
     }

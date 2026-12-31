@@ -135,7 +135,7 @@ export class RemoteAvatarManager {
     const group = new THREE.Group();
     group.name = `RemoteWarrior_${peerId}`;
 
-    // 优先装配 5.2 万面 Blender 精雕「墨影侠客」全身模型（若尚未加载则平滑回退至程序化代理）
+    // 优先装配完整侠客模型，未载入时使用程序化替身
     const heroTpl = this.game.models?.player_hero;
     if (heroTpl) {
       const heroClone = heroTpl.clone(true);
@@ -183,6 +183,16 @@ export class RemoteAvatarManager {
       weaponBladeGroup.visible = false;
       weaponPivot.add(weaponGun, weaponRail, weaponBow, weaponBladeGroup);
 
+      // Use the same indexed rifle as the local player. Geometry and materials
+      // are shared by all avatars and owned by the loaded weapon template.
+      const rifle = this.game.models?.rifle?.clone(true);
+      if (rifle) {
+        rifle.position.set(0,.02,-.04);
+        rifle.scale.setScalar(1.02);
+        weaponPivot.add(rifle);
+        weaponGun.visible = false;
+      }
+
       const halo = new THREE.Mesh(this.geo.halo, isRival ? this.mats.haloRival : this.mats.haloAlly);
       halo.position.y = 0.04;
       group.add(halo);
@@ -201,6 +211,9 @@ export class RemoteAvatarManager {
         shinR,
         torso,
         tunicMesh,
+        rifle,
+        rightArm: heroClone.getObjectByName("ArmR"),
+        leftArm: heroClone.getObjectByName("ArmL"),
         tassetFront: null,
         scarf,
         headPivot,
@@ -414,7 +427,8 @@ export class RemoteAvatarManager {
     const wid = av.weaponId;
     av.weaponBladeGroup.visible = wid === "modao";
     av.weaponRail.visible = wid === "railgun" || wid === "rocket";
-    av.weaponGun.visible = wid === "rifle" || wid === "shotgun" || wid === "crossbow";
+    if (av.rifle) av.rifle.visible = wid === "rifle";
+    av.weaponGun.visible = (wid === "rifle" && !av.rifle) || wid === "shotgun" || wid === "crossbow";
     av.weaponBow.visible = wid === "crossbow";
     av.weaponMat.color.setHex(WEAPON_TINT[wid] || 0x26928c);
     av.group.visible = av.alive;
@@ -544,7 +558,13 @@ export class RemoteAvatarManager {
 
       if (av.actionKick > 0) av.actionKick = Math.max(0, av.actionKick - dt);
       const kickPitch = av.weaponId === "modao" ? -Math.sin(av.actionKick * 10) * 0.85 : av.actionKick * 1.4;
-      av.weaponPivot.rotation.x = THREE.MathUtils.clamp(av.pitch * 0.85, -0.65, 0.65) + kickPitch;
+      const pitch = THREE.MathUtils.clamp(av.pitch * 0.85, -0.65, 0.65) + kickPitch;
+      if (av.rightArm && av.leftArm) {
+        av.rightArm.rotation.x = pitch;
+        av.leftArm.rotation.x = av.weaponId === "modao" ? -.55 : pitch;
+      } else {
+        av.weaponPivot.rotation.x = pitch;
+      }
 
       if (speed > 0.35) {
         av.walkPhase += dt * Math.min(14, 5 + speed * 0.8);
@@ -553,13 +573,13 @@ export class RemoteAvatarManager {
         av.legR.rotation.x = -swing;
         if (av.shinL) av.shinL.rotation.x = Math.max(0, -swing) * 0.55;
         if (av.shinR) av.shinR.rotation.x = Math.max(0, swing) * 0.55;
-        if (av.scarf) av.scarf.rotation.x = 0.28 + Math.abs(swing) * 0.48;
+        if (av.scarf) av.scarf.rotation.x = -.25 - Math.abs(swing) * .48;
       } else {
         av.legL.rotation.x *= 0.85;
         av.legR.rotation.x *= 0.85;
         if (av.shinL) av.shinL.rotation.x *= 0.85;
         if (av.shinR) av.shinR.rotation.x *= 0.85;
-        if (av.scarf) av.scarf.rotation.x = THREE.MathUtils.lerp(av.scarf.rotation.x, 0.20, smooth);
+        if (av.scarf) av.scarf.rotation.x = THREE.MathUtils.lerp(av.scarf.rotation.x, 0, smooth);
       }
 
       if (av.hitFlash > 0) {

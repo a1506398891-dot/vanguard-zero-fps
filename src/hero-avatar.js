@@ -3,7 +3,7 @@ import { applySkinToWeaponObject, applySkinToHeroObject } from "./weapon-skins.j
 
 /**
  * 本地玩家第三人称 3D 精雕侠客化身控制器（LocalHeroController）
- * 驱动 5.2 万面 Blender 资产 `player_hero.glb`：
+ * 驱动分节模型 `player_hero.glb`：
  *   - 步态/奔跑双腿四关节迈步动画 + 瞬步前倾 + 视角俯仰联动的头部与持兵右臂
  *   - 右手 `WeaponAnchor` 真实挂载全部 6 把国风兵器 3D 模型（同步支持武器丹青皮肤与陌刀挥砍！）
  */
@@ -41,6 +41,9 @@ export class LocalHeroController {
       pelvis: this.model.getObjectByName("Pelvis"),
       torso: this.model.getObjectByName("Torso"),
       head: this.model.getObjectByName("Head"),
+      scarf: this.model.getObjectByName("HeroScarfCape"),
+      coatL: this.model.getObjectByName("CoatL"),
+      coatR: this.model.getObjectByName("CoatR"),
       armL: this.model.getObjectByName("ArmL"),
       armR: this.model.getObjectByName("ArmR"),
       weaponAnchor: this.model.getObjectByName("WeaponAnchor"),
@@ -100,7 +103,7 @@ export class LocalHeroController {
 
   applySkin(skinId = "default") {
     this.activeSkin = skinId || "default";
-    // 先将国风皮肤应用于全部 6 把真实挂载兵器，再应用于 5.2 万面侠客全身装束（仅作用于自身部件）
+    // 兵器和服装分开着色
     for (const wrap of Object.values(this.weaponModels)) {
       applySkinToWeaponObject(wrap, this.activeSkin);
     }
@@ -142,6 +145,21 @@ export class LocalHeroController {
     const stride = moving ? Math.sin(player.bobPhase) : 0;
     const strideAmp = player.isSprinting ? 0.68 : 0.45;
     const isDash = player.dashTimer > 0;
+    const flow = isDash ? 1 : moving ? Math.min(1, speed / 10) : 0;
+    const wind = Math.sin(performance.now() * .003 + player.bobPhase * .4);
+    const ease = 1 - Math.exp(-9 * dt);
+    if (this.nodes.scarf) {
+      const r = this.nodes.scarf.rotation;
+      r.x += (-flow * .62 + .045 * wind - r.x) * ease;
+      r.y += (.15 * wind - r.y) * ease;
+    }
+    for(const side of [-1,1]) {
+      const panel = side < 0 ? this.nodes.coatL : this.nodes.coatR;
+      if (!panel) continue;
+      const r = panel.rotation;
+      r.x += (-flow * .32 + stride * .15 * side - r.x) * ease;
+      r.z += (side * flow * .075 + wind * .025 - r.z) * ease;
+    }
 
     // 1. 双腿与小腿四关节自然行进摆幅
     if (this.nodes.legL && this.nodes.legR) {
@@ -190,8 +208,8 @@ export class LocalHeroController {
       }
     }
     if (this.nodes.armL) {
-      this.nodes.armL.rotation.x = isMelee ? 0.25 - slashP * 0.55 : pitchClamped * 0.65 + 0.12;
-      this.nodes.armL.rotation.y = isMelee ? 0.18 : 0.42;
+      this.nodes.armL.rotation.x = isMelee ? -0.55 + slashP * 0.25 : pitchClamped * .85 + kick * 1.2;
+      this.nodes.armL.rotation.y = isMelee ? 0.68 : 0;
     }
   }
 }

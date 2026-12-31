@@ -893,7 +893,7 @@ export class WeaponManager {
     const basePos = this._vBasePos.copy(cfg.hipPos).lerp(adsTarget, this.adsBlend);
     const t = performance.now() * 0.001;
     const moveFactor = player.isMoving && player.onGround ? (player.isSprinting ? 1.6 : 1.0) : 0.0;
-    const swayAmt = 1.0 - this.adsBlend * 0.88;
+    const swayAmt = 1.0 - this.adsBlend * (this.currentId === "rifle" ? 1 : .88);
     const bobX = Math.cos(player.bobPhase * 0.5) * 0.014 * moveFactor * swayAmt;
     const bobY = Math.abs(Math.sin(player.bobPhase * 0.5)) * -0.015 * moveFactor * swayAmt;
     const idleY = Math.sin(t * 2.1) * 0.003 * swayAmt;
