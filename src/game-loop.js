@@ -92,7 +92,8 @@ export class GameLoop {
         onCoopAllyHit: (allyId, dmg, src) => g.mp?.forwardCoopEnemyDamage?.(allyId, dmg, src),
         onPickup: (msg, col) => g.hud.pushFeed(msg, col),
         onWaveBanner: (wave, isBoss, count) => {
-          const bossLabel = wave % 6 === 0 ? "玄武镇海巨像降临" : "饕餮镇世巨像降临";
+          const cyc = Math.floor(wave / 3) % 3;
+          const bossLabel = cyc === 0 ? "朱雀焚天明王降临" : cyc === 2 ? "玄武镇海巨像降临" : "饕餮镇世巨像降临";
           g.hud.showBanner(
             isBoss ? `警讯：第 ${wave} 波 · ${bossLabel}` : `第 ${wave} 波 机关神兽来袭`,
             `侦得 ${count} 尊敌方机关神兽踏入阵中`,

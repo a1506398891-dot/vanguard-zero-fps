@@ -118,6 +118,27 @@ export const ENEMY_TYPES = {
     canDismember: true,
     explosionScale: 2.8,
   },
+  zhuque: {
+    id: "zhuque",
+    name: "朱雀焚天明王",
+    hp: 1580,
+    speed: 3.5,
+    hoverHeight: 0.65,
+    fireRate: 0.84,
+    damage: 21,
+    projectileSpeed: 37,
+    score: 2100,
+    credits: 440,
+    radius: 1.75,
+    height: 4.4,
+    wpRadius: 0.68,
+    preferredDist: 21,
+    isFlying: false,
+    isBoss: true,
+    isZhuque: true,
+    canDismember: true,
+    explosionScale: 3.0,
+  },
 };
 
 function cloneModelWithUniqueMaterials(template, castShadow = true) {
@@ -189,7 +210,9 @@ export class EnemyManager {
     this.projMatOrange = new THREE.MeshBasicMaterial({ color: 0xc86416 });
     this.projMatBoss = new THREE.MeshBasicMaterial({ color: 0x9c162e });
     this.projMatFrost = new THREE.MeshBasicMaterial({ color: 0x1ea8b8 });
+    this.projMatSolar = new THREE.MeshBasicMaterial({ color: 0xf46a18 });
     this.projMatDeflected = new THREE.MeshBasicMaterial({ color: 0x26d8a8 });
+    this._fireZoneBurnAccum = 0;
     this.projPool = [];
     for (let i = 0; i < 44; i++) {
       const m = new THREE.Mesh(this.projGeo, this.projMatRed);
@@ -243,10 +266,31 @@ export class EnemyManager {
     this.modeRules = rules || { type: "endless" };
   }
 
-  /** 读取当前首领（饕餮 / 玄武）三阶段状态与弱点提示文案 */
+  /** 读取当前首领（饕餮 / 玄武 / 朱雀）三阶段状态与弱点提示文案 */
   getBossPhaseInfo(boss = this.getActiveBoss()) {
     if (!boss) return null;
     const phase = boss.bossPhase || 1;
+    if (boss.spec.isZhuque) {
+      if (phase === 1) {
+        return {
+          phase: 1,
+          title: "朱雀焚天明王 · 一阶【赤羽八卦炎盾】",
+          weakHint: "弱点：朱砂离火盾 / 胸前南明太阳心（三叉火羽弹 + 焦土火圈）",
+        };
+      }
+      if (phase === 2) {
+        return {
+          phase: 2,
+          title: "朱雀焚天明王 · 二阶【凤鸣召鸢 · 焦土焚阵】",
+          weakHint: "弱点已切换：双侧悬浮【离火凤炉炮】！（按 E 瞬步躲离焦土火圈）",
+        };
+      }
+      return {
+        phase: 3,
+        title: "朱雀焚天明王 · 三阶【焚天浴火 · 涅槃狂暴】",
+        weakHint: "炎盾已碎！躲避焚天火浪与焦土阵，直击搏动【南明太阳心】2.8× 终结！",
+      };
+    }
     if (boss.spec.isXuanwu) {
       if (phase === 1) {
         return {
@@ -532,8 +576,11 @@ export class EnemyManager {
       [this.pendingSpawns[i], this.pendingSpawns[j]] = [this.pendingSpawns[j], this.pendingSpawns[i]];
     }
     if (isBossWave) {
-      // 第 3/9/15 波降临饕餮镇世巨像，第 6/12/18 波降临玄武镇海巨像！
-      const bossKey = this.wave % 6 === 0 && this.templates.xuanwu ? "xuanwu" : "boss";
+      // 第 3/12 波饕餮镇世巨像 -> 第 6/15 波玄武镇海巨像 -> 第 9/18 波朱雀焚天明王，三神兽循环降临！
+      const cycle = Math.floor(this.wave / 3) % 3;
+      let bossKey = "boss";
+      if (cycle === 2 && this.templates.xuanwu) bossKey = "xuanwu";
+      else if (cycle === 0 && this.templates.zhuque) bossKey = "zhuque";
       this.pendingSpawns.unshift(bossKey);
     }
 
@@ -611,12 +658,13 @@ export class EnemyManager {
       dismemberedCount: 0,
       armDmgL: 0,
       armDmgR: 0,
-      // 饕餮镇世巨像三阶段状态：1 铜钱护盾阵 -> 2 召木鸢双肩弱点 -> 3 狂暴震地冲击波
+      // 三神兽首领（饕餮 / 玄武 / 朱雀）三阶段状态机计时器
       bossPhase: 1,
       bossSummonTimer: 9.0,
       bossSlamCooldown: 4.6,
       bossSlamCharge: 0,
       bossSlamWarnSent: false,
+      bossFireZoneTimer: 5.5,
       // 守护香炉模式中，约 60% 敌军（及全部自爆蛊蛛）优先袭击中央青铜香炉
       targetCenser: censerMode && (spec.isCrawler || Math.random() < 0.62),
       fireCooldown: (0.9 + Math.random() * 1.1) * this.difficulty.fireRateMult * wave1RateMult + wave1Delay,
@@ -641,6 +689,9 @@ export class EnemyManager {
         shieldRing: clone.getObjectByName("ShieldRing"),
         weakpoint: clone.getObjectByName("Weakpoint"),
         laserOrigin: clone.getObjectByName("LaserOrigin"),
+        wingL: clone.getObjectByName("WingL"),
+        wingR: clone.getObjectByName("WingR"),
+        sunHalo: clone.getObjectByName("ZhuqueSunHalo"),
         crawlerLegs,
       },
     };
@@ -910,24 +961,33 @@ export class EnemyManager {
     toTarget.z += (Math.random() - 0.5) * spread;
     toTarget.normalize();
 
-    const mat = spec.isXuanwu
-      ? this.projMatFrost
-      : spec.isBoss
-        ? this.projMatBoss
-        : spec.id === "mech"
-          ? this.projMatOrange
-          : this.projMatRed;
-    // 玄武巨像发射扇形寒冥弹幕（一/二阶三连扇，三阶五连怒涛！），饕餮双肩齐射
+    const mat = spec.isZhuque
+      ? this.projMatSolar
+      : spec.isXuanwu
+        ? this.projMatFrost
+        : spec.isBoss
+          ? this.projMatBoss
+          : spec.id === "mech"
+            ? this.projMatOrange
+            : this.projMatRed;
+    // 玄武发射寒冥扇弹，朱雀发射炽金离火三叉/五叉凤羽弹，饕餮双肩齐射
     const dmg = Math.round(spec.damage * this.difficulty.enemyDmgMult);
-    if (spec.isXuanwu) {
-      const fanAngles = (enemy.bossPhase || 1) >= 3 ? [-0.26, -0.13, 0, 0.13, 0.26] : [-0.16, 0, 0.16];
+    if (spec.isXuanwu || spec.isZhuque) {
+      const fanAngles =
+        (enemy.bossPhase || 1) >= 3
+          ? spec.isZhuque
+            ? [-0.30, -0.15, 0, 0.15, 0.30]
+            : [-0.26, -0.13, 0, 0.13, 0.26]
+          : spec.isZhuque
+            ? [-0.18, 0, 0.18]
+            : [-0.16, 0, 0.16];
       const up = new THREE.Vector3(0, 1, 0);
       for (const yawOff of fanAngles) {
         const mesh = this.projPool.find((m) => !m.visible);
         if (!mesh) break;
         const shotDir = toTarget.clone().applyAxisAngle(up, yawOff).normalize();
         mesh.material = mat;
-        mesh.scale.setScalar(1.45);
+        mesh.scale.setScalar(spec.isZhuque ? 1.52 : 1.45);
         mesh.position.copy(origin);
         mesh.visible = true;
         this.projectiles.push({
@@ -966,18 +1026,24 @@ export class EnemyManager {
     this.sound.playEnemyShot(dist, this.sound.computePan(origin, this._lastListenerPos, this._lastListenerYaw));
   }
 
-  /** 首领三阶段状态机推进：兼容饕餮（召鸢+震地波）与玄武（召赤蛊蛛+寒渊冰雾迟缓波） */
+  /** 首领三阶段状态机推进：全面覆盖饕餮（震地波）、玄武（寒渊迟缓冰波）与朱雀（凤鸣焦土焚阵火圈 + 焚天火浪！） */
   _updateBossMechanics(e, dt, player, callbacks) {
     const { onPlayerHit, onBossPhase } = callbacks;
     const hpRatio = e.hp / Math.max(1, e.maxHp);
     const pos = e.group.position;
     const isXw = Boolean(e.spec.isXuanwu);
+    const isZq = Boolean(e.spec.isZhuque);
 
     // 1. 阶段切换检测（66% -> 二阶，33% -> 三阶）
     if (e.bossPhase === 1 && hpRatio <= 0.66) {
       e.bossPhase = 2;
       e.bossSummonTimer = 13.5;
-      this.sound.playBossPhaseShift();
+      e.bossFireZoneTimer = 2.4;
+      if (isZq) {
+        this.sound.playPhoenixCry(this.sound.computePan(pos, player.pos, player.yaw));
+      } else {
+        this.sound.playBossPhaseShift();
+      }
       this.particles.spawnBossShockwave(pos, 10);
       const minion = isXw ? "crawler" : "drone";
       for (let k = 0; k < 2; k++) {
@@ -986,31 +1052,70 @@ export class EnemyManager {
       if (onBossPhase) {
         onBossPhase(
           2,
-          isXw ? "玄武二阶 · 腾蛇蛊潮阵" : "饕餮二阶 · 墨鸢千翼召阵",
-          isXw
-            ? "赤蛊蛛鼎潮涌！弱点已切换至【双肩盘踞腾蛇玄冰炮】"
-            : "木鸢援军已现！弱点已切换至【双肩青铜龙头重炮】"
+          isZq ? "朱雀二阶 · 凤鸣召鸢 · 焦土焚阵" : isXw ? "玄武二阶 · 腾蛇蛊潮阵" : "饕餮二阶 · 墨鸢千翼召阵",
+          isZq
+            ? "凤鸣召鸢并降下双联焦土火圈！弱点切换至【双侧离火凤炉炮】，按 E 瞬步躲火！"
+            : isXw
+              ? "赤蛊蛛鼎潮涌！弱点已切换至【双肩盘踞腾蛇玄冰炮】"
+              : "木鸢援军已现！弱点已切换至【双肩青铜龙头重炮】"
         );
       }
     } else if (e.bossPhase === 2 && hpRatio <= 0.33) {
       e.bossPhase = 3;
-      e.bossSlamCooldown = 2.6;
+      e.bossSlamCooldown = 2.4;
       e.bossSlamCharge = 0;
+      e.bossFireZoneTimer = 1.8;
       if (e.nodes.shieldRing) e.nodes.shieldRing.visible = false;
-      this.sound.playBossPhaseShift();
-      this.particles.spawnBossShockwave(pos, 13);
+      if (isZq) {
+        this.sound.playPhoenixCry(this.sound.computePan(pos, player.pos, player.yaw));
+      } else {
+        this.sound.playBossPhaseShift();
+      }
+      this.particles.spawnBossShockwave(pos, 13.5);
       if (onBossPhase) {
         onBossPhase(
           3,
-          isXw ? "玄武三阶 · 玄海怒涛冰渊" : "饕餮三阶 · 狂暴震地墨渊",
-          isXw
-            ? "玄水卦盘已碎！五连冰弹 + 寒渊迟缓波，按 E 瞬步破冰直击【镇海冰心】！"
-            : "八卦盾阵已碎！跃起或瞬步躲避地面冲击波，直击暴露【饕餮火心】！"
+          isZq ? "朱雀三阶 · 焚天浴火 · 涅槃狂暴" : isXw ? "玄武三阶 · 玄海怒涛冰渊" : "饕餮三阶 · 狂暴震地墨渊",
+          isZq
+            ? "赤羽炎盾已碎！五叉离火 + 焚天火浪 + 焦土焚阵，直击搏动【南明太阳心】！"
+            : isXw
+              ? "玄水卦盘已碎！五连冰弹 + 寒渊迟缓波，按 E 瞬步破冰直击【镇海冰心】！"
+              : "八卦盾阵已碎！跃起或瞬步躲避地面冲击波，直击暴露【饕餮火心】！"
         );
       }
     }
 
-    // 2. 二阶周期增援（饕餮召木鸢，玄武召青铜赤蛊蛛鼎）
+    // 1B. 朱雀焚天明王专属机制：周期在玩家脚下施放带预警的「焦土墨火阵」（一阶单圈，二/三阶双圈！）
+    if (isZq && player.alive) {
+      e.bossFireZoneTimer = (e.bossFireZoneTimer ?? 5.5) - dt;
+      if (e.bossFireZoneTimer <= 0) {
+        const count = e.bossPhase >= 2 ? 2 : 1;
+        const lim = (this.colliders.arena_half || 36) - 4.5;
+        for (let fi = 0; fi < count; fi++) {
+          const offsetX = fi === 0 ? 0 : (Math.random() - 0.5) * 9.0;
+          const offsetZ = fi === 0 ? 0 : (Math.random() - 0.5) * 9.0;
+          const fzPos = new THREE.Vector3(
+            THREE.MathUtils.clamp(player.pos.x + offsetX, -lim, lim),
+            player.pos.y,
+            THREE.MathUtils.clamp(player.pos.z + offsetZ, -lim, lim)
+          );
+          this.particles.spawnFireZone(
+            fzPos,
+            e.bossPhase === 3 ? 4.8 : 4.1,
+            1.05,
+            4.6,
+            Math.round(22 * this.difficulty.enemyDmgMult),
+            (zone) => {
+              this.sound.playFireZoneIgnite(this.sound.computePan(zone.pos, player.pos, player.yaw));
+            }
+          );
+        }
+        callbacks.onAudioCue?.("zhuque_firezone", "危急：朱雀焦土墨火阵预警！按 E 瞬步撤离火圈", player.pos, true);
+        e.bossFireZoneTimer = e.bossPhase === 3 ? 5.2 : e.bossPhase === 2 ? 6.2 : 7.8;
+      }
+    }
+
+    // 2. 二阶周期增援（饕餮/朱雀召木鸢，玄武召青铜赤蛊蛛鼎）
     if (e.bossPhase === 2) {
       if (e.nodes.shieldRing) {
         e.nodes.shieldRing.rotation.y += dt * 2.2;
@@ -1022,13 +1127,18 @@ export class EnemyManager {
         const activeMinions = this.enemies.filter((x) => x.alive && x.typeId === minion).length;
         if (activeMinions < 3 && this.enemies.length < 12) {
           this.spawnEnemy(minion, player.pos);
-          this.particles.spawnFlashLight(pos.clone().add(new THREE.Vector3(0, 3.2, 0)), isXw ? 0x1ea8b8 : 0xe2b24e, 14, 0.3);
+          this.particles.spawnFlashLight(
+            pos.clone().add(new THREE.Vector3(0, 3.2, 0)),
+            isZq ? 0xf46a18 : isXw ? 0x1ea8b8 : 0xe2b24e,
+            14,
+            0.3
+          );
         }
         e.bossSummonTimer = 14.0;
       }
     }
 
-    // 3. 三阶终极震波（饕餮：狂暴砸地墨渊波；玄武：寒渊霜冻冰波，命中迟缓 2.2s！）
+    // 3. 三阶终极震波（饕餮：砸地墨渊波；玄武：寒渊迟缓冰波；朱雀：焚天凤翼火浪 + 焦土焚阵！）
     if (e.bossPhase === 3) {
       if (e.nodes.weakpoint) {
         const pulse = 1.18 + Math.sin(e.animPhase * 4.0) * 0.16;
@@ -1042,27 +1152,36 @@ export class EnemyManager {
         }
         if (!e.bossSlamWarnSent) {
           e.bossSlamWarnSent = true;
-          this.particles.spawnGroundWarningRing(pos, 3.6, isXw ? 0x1ea8b8 : 0xd93022);
+          this.particles.spawnGroundWarningRing(pos, 3.8, isZq ? 0xf46a18 : isXw ? 0x1ea8b8 : 0xd93022);
           callbacks.onAudioCue?.(
             "boss_slam",
-            isXw ? "危急：玄武寒渊冰波将至！按 E 瞬步躲避" : "危急：饕餮砸地冲击波将至！起跳躲避",
+            isZq
+              ? "危急：朱雀焚天凤翼火浪将至！起跳或按 E 瞬步躲避"
+              : isXw
+                ? "危急：玄武寒渊冰波将至！按 E 瞬步躲避"
+                : "危急：饕餮砸地冲击波将至！起跳躲避",
             pos,
             true
           );
         }
         if (e.bossSlamCharge <= 0) {
           e.bossSlamWarnSent = false;
-          e.bossSlamCooldown = isXw ? 4.8 : 5.2;
-          this.sound.playBossSlam(this.sound.computePan(pos, player.pos, player.yaw));
-          this.particles.spawnBossShockwave(pos, isXw ? 14.2 : 13.5);
-          player.addShake(0.20, 0.36);
+          e.bossSlamCooldown = isZq ? 4.5 : isXw ? 4.8 : 5.2;
+          if (isZq) {
+            this.sound.playPhoenixCry(this.sound.computePan(pos, player.pos, player.yaw));
+            this.sound.playFireZoneIgnite(this.sound.computePan(pos, player.pos, player.yaw));
+          } else {
+            this.sound.playBossSlam(this.sound.computePan(pos, player.pos, player.yaw));
+          }
+          this.particles.spawnBossShockwave(pos, isZq ? 15.0 : isXw ? 14.2 : 13.5);
+          player.addShake(0.22, 0.36);
 
           const horizDist = Math.hypot(player.pos.x - pos.x, player.pos.z - pos.z);
-          const maxR = isXw ? 14.2 : 13.5;
-          if (horizDist <= maxR && player.pos.y < pos.y + 0.78 && player.alive && onPlayerHit) {
+          const maxR = isZq ? 15.0 : isXw ? 14.2 : 13.5;
+          if (horizDist <= maxR && player.pos.y < pos.y + 1.05 && player.alive && onPlayerHit) {
             const falloff = Math.max(0.45, 1.0 - horizDist / (maxR + 0.5));
             if (isXw) player.applyChill(2.2);
-            onPlayerHit(Math.round((isXw ? 26 : 32) * this.difficulty.enemyDmgMult * falloff), pos.clone());
+            onPlayerHit(Math.round((isZq ? 29 : isXw ? 26 : 32) * this.difficulty.enemyDmgMult * falloff), pos.clone());
           }
         }
       } else {
@@ -1106,6 +1225,12 @@ export class EnemyManager {
         if (e.nodes.rotorL) e.nodes.rotorL.rotation.y += dt * 26;
         if (e.nodes.rotorR) e.nodes.rotorR.rotation.y -= dt * 26;
         if (e.nodes.shieldRing && e.nodes.shieldRing.visible) e.nodes.shieldRing.rotation.y += dt * 1.45;
+        if (e.nodes.wingL && e.nodes.wingR) {
+          const flap = Math.sin(performance.now() * 0.0042) * 0.32;
+          e.nodes.wingL.rotation.y = flap;
+          e.nodes.wingR.rotation.y = -flap;
+        }
+        if (e.nodes.sunHalo) e.nodes.sunHalo.rotation.z += dt * 0.65;
         if (e.hitFlash > 0) {
           e.hitFlash -= dt;
           if (!e.isFlashing) {
@@ -1333,6 +1458,25 @@ export class EnemyManager {
           const pulse = 1.0 + Math.sin(e.crawlerFuse * 26) * 0.24;
           e.nodes.weakpoint.scale.setScalar(pulse);
         }
+      } else if (e.spec.isZhuque) {
+        // 朱雀焚天明王凌空振翅：双翼优雅扇动 + 背后 16 瓣太阳日轮缓旋 + 浮空起伏 + 凤爪微敛
+        const flap = Math.sin(e.animPhase * 0.95) * (e.bossPhase === 3 ? 0.42 : 0.30);
+        if (e.nodes.wingL) {
+          e.nodes.wingL.rotation.y = flap;
+          e.nodes.wingL.rotation.z = flap * 0.35;
+        }
+        if (e.nodes.wingR) {
+          e.nodes.wingR.rotation.y = -flap;
+          e.nodes.wingR.rotation.z = -flap * 0.35;
+        }
+        if (e.nodes.sunHalo) e.nodes.sunHalo.rotation.z += dt * (e.bossPhase === 3 ? 1.4 : 0.72);
+        if (e.nodes.torso) {
+          e.nodes.torso.position.y = 1.55 + Math.sin(e.animPhase * 0.95 - 0.5) * 0.28;
+          e.nodes.torso.rotation.x = -stagRatio * 0.28;
+        }
+        if (e.nodes.legL) e.nodes.legL.rotation.x = 0.14 + Math.sin(e.animPhase * 0.95) * 0.12;
+        if (e.nodes.legR) e.nodes.legR.rotation.x = 0.14 - Math.sin(e.animPhase * 0.95) * 0.12;
+        if (e.nodes.shieldRing) e.nodes.shieldRing.rotation.y += dt * 1.65;
       } else {
         const stride = movedSpeed > 0 ? Math.sin(e.animPhase) * (e.spec.isBoss ? 0.34 : 0.50) : 0;
         if (e.nodes.legL) e.nodes.legL.rotation.x = stride;
@@ -1534,6 +1678,31 @@ export class EnemyManager {
         }
         p.mesh.visible = false;
         this.projectiles.splice(i, 1);
+      }
+    }
+
+    // 4C. 朱雀焦土墨火阵区域持续灼伤检测（站在已燃起的火圈内每 0.45s 灼伤一次，瞬步无敌帧可免疫穿过！）
+    if (player.alive && onPlayerHit && this.particles.fireZones?.length > 0) {
+      let inFireDps = 0;
+      let fireSrc = null;
+      for (const fz of this.particles.fireZones) {
+        if (!fz.ignited) continue;
+        const fdist = Math.hypot(playerPos.x - fz.pos.x, playerPos.z - fz.pos.z);
+        if (fdist <= fz.radius && Math.abs(playerPos.y - fz.pos.y) < 1.35) {
+          if (fz.dps > inFireDps) {
+            inFireDps = fz.dps;
+            fireSrc = fz.pos;
+          }
+        }
+      }
+      if (inFireDps > 0) {
+        this._fireZoneBurnAccum = (this._fireZoneBurnAccum || 0) + dt;
+        if (this._fireZoneBurnAccum >= 0.45) {
+          this._fireZoneBurnAccum = 0;
+          onPlayerHit(Math.max(4, Math.round(inFireDps * 0.45)), fireSrc.clone());
+        }
+      } else {
+        this._fireZoneBurnAccum = 0;
       }
     }
 

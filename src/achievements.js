@@ -3,7 +3,7 @@ import { WEAPON_SKINS } from "./config.js";
 const STORAGE_ACHIEVEMENTS = "vz_achievements_v1";
 
 /**
- * 40 项国风战功成就全录（累计达 3 / 8 / 15 / 20 项分别解锁青花瓷、错金银、朱漆描金、墨神泼金青绿武器皮肤）
+ * 42 项国风战功成就全录（累计达 3 / 8 / 15 / 20 项分别解锁青花瓷、错金银、朱漆描金、墨神泼金青绿侠客与兵器皮肤）
  */
 export const ACHIEVEMENT_DEFS = [
   // 一、斩敌建功（5 项）
@@ -57,6 +57,8 @@ export const ACHIEVEMENT_DEFS = [
   { id: "blessing_3", name: "四象加身", desc: "累计在波间工坊恭请 3 次四象丹青灵符", icon: "符", check: (s) => (s.blessingsPicked || 0) >= 3 },
   { id: "weapon_art_5", name: "兵锋宗师", desc: "累计施展 5 次 F 键「兵锋秘式」兵器绝招", icon: "秘", check: (s) => (s.weaponArts || 0) >= 5 },
   { id: "style_s", name: "画境墨神", desc: "在实战连斩中登临最高评阶「S · 墨神」", icon: "神", check: (s) => (s.sRanks || 0) >= 1 },
+  { id: "zhuque_slayer", name: "焚天折翼", desc: "斩落三阶段南方神兽「朱雀焚天明王」", icon: "雀", check: (s) => (s.zhuqueKills || 0) >= 1 },
+  { id: "dual_view_kill", name: "侠影纵横", desc: "按 T 切换第三人称侠客视角完成 3 次斩杀", icon: "侠", check: (s) => (s.thirdPersonKills || 0) >= 3 },
 ];
 
 function defaultProfile() {
@@ -71,6 +73,8 @@ function defaultProfile() {
       breathKills: 0,
       bossKills: 0,
       xuanwuKills: 0,
+      zhuqueKills: 0,
+      thirdPersonKills: 0,
       jarKills: 0,
       blessingsPicked: 0,
       bossPhaseBreaks: 0,
@@ -173,7 +177,7 @@ export class AchievementSystem {
     }
   }
 
-  recordKill(res, weaponId, streak, isHoldingBreath) {
+  recordKill(res, weaponId, streak, isHoldingBreath, isThirdPerson = false) {
     const s = this.profile.stats;
     s.kills += 1;
     if (res.isCrit) s.headshots += 1;
@@ -181,8 +185,10 @@ export class AchievementSystem {
     if (res.chainKills > 0) s.chainKills += res.chainKills;
     if (streak > s.maxStreak) s.maxStreak = streak;
     if (isHoldingBreath) s.breathKills += 1;
+    if (isThirdPerson) s.thirdPersonKills = (s.thirdPersonKills || 0) + 1;
     if (res.enemy?.spec?.isBoss) s.bossKills += 1;
     if (res.enemy?.spec?.isXuanwu) s.xuanwuKills = (s.xuanwuKills || 0) + 1;
+    if (res.enemy?.spec?.isZhuque) s.zhuqueKills = (s.zhuqueKills || 0) + 1;
     if (weaponId && s.weaponKills[weaponId] !== undefined) {
       s.weaponKills[weaponId] += 1;
     }

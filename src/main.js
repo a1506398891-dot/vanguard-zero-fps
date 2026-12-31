@@ -135,6 +135,7 @@ class VanguardZeroGame {
         ["sniper", "./assets/models/enemy_sniper.glb", "青瓷灵鹤弩傀", false],
         ["boss", "./assets/models/enemy_boss.glb", "饕餮镇世巨像", true],
         ["xuanwu", "./assets/models/enemy_xuanwu.glb", "玄武镇海巨像", false],
+        ["zhuque", "./assets/models/enemy_zhuque.glb", "朱雀焚天明王", false],
         ["medkit", "./assets/models/pickup_medkit.glb", "回春青瓷宝葫芦", true],
         ["ammo", "./assets/models/pickup_ammo.glb", "官仓青铜弹匣", true],
         ["player_hero", "./assets/models/player_hero.glb", "墨影御卫 · 宋风侠客本尊", false],
@@ -155,7 +156,7 @@ class VanguardZeroGame {
               ? this.models.rifle
               : key === "rocket"
                 ? this.models.railgun
-                : key === "xuanwu"
+                : key === "xuanwu" || key === "zhuque"
                   ? this.models.boss
                   : key === "crawler"
                     ? this.models.drone
@@ -353,13 +354,13 @@ class VanguardZeroGame {
   /** 预编译全部模型、武器与粒子池着色器，消除首帧射击/刷怪卡顿 */
   _prewarmShaders() {
     const tempNodes = [];
-    for (const key of ["drone", "mech", "crawler", "sniper", "boss", "xuanwu", "player_hero"]) {
+    for (const key of ["drone", "mech", "crawler", "sniper", "boss", "xuanwu", "zhuque", "player_hero"]) {
       const tpl = this.enemies?.templates?.[key] || this.models[key];
       if (tpl) {
         const c = tpl.clone(true);
         c.traverse((m) => {
           if (m.isMesh) {
-            m.castShadow = key === "mech" || key === "sniper" || key === "boss" || key === "xuanwu";
+            m.castShadow = key === "mech" || key === "sniper" || key === "boss" || key === "xuanwu" || key === "zhuque";
             m.receiveShadow = false;
           }
         });
@@ -448,6 +449,7 @@ class VanguardZeroGame {
       sniper: this._mergeArticulatedModel(this.models.sniper),
       boss: this._mergeArticulatedModel(this.models.boss),
       xuanwu: this._mergeArticulatedModel(this.models.xuanwu || this.models.boss),
+      zhuque: this._mergeArticulatedModel(this.models.zhuque || this.models.boss),
       medkit: this._mergeArticulatedModel(this.models.medkit),
       ammo: this._mergeArticulatedModel(this.models.ammo),
     });
@@ -561,7 +563,8 @@ class VanguardZeroGame {
     this.setMode("playing");
     this.tryPointerLock();
     this.enemies.startNextWave((wave, isBoss, count) => {
-      const bossLabel = wave % 6 === 0 ? "玄武镇海巨像降临" : "饕餮镇世巨像降临";
+      const cyc = Math.floor(wave / 3) % 3;
+      const bossLabel = cyc === 0 ? "朱雀焚天明王降临" : cyc === 2 ? "玄武镇海巨像降临" : "饕餮镇世巨像降临";
       this.hud.showBanner(
         isBoss ? `续写残卷：第 ${wave} 波 · ${bossLabel}` : `续写残卷：第 ${wave} 波`,
         `侦得 ${count} 尊敌方机关神兽踏入阵中`,

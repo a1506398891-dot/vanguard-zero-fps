@@ -27,6 +27,7 @@ export class ParticleSystem {
     this.slashes = [];
     this.arrows = [];
     this.bladeWaves = [];
+    this.fireZones = [];
 
     // 共享几何体 (精致小碎石/铁片，绝不出现巨大棱角块贴脸挡视野!)
     this.geoUnitBeam = new THREE.CylinderGeometry(1, 0.65, 1, 6, 1, true);
@@ -113,6 +114,41 @@ export class ParticleSystem {
       }),
       this.vfxGroup
     );
+
+    // 8 个朱雀焚天明王「焦土墨火阵」对象池（预警外环 + 焦土烈焰内盘，零动态分配、免法线黑框！）
+    this.geoFireDisc = new THREE.CircleGeometry(1, 28);
+    this.geoFireDisc.rotateX(-Math.PI / 2);
+    this.geoFireRim = new THREE.RingGeometry(0.84, 1.0, 28);
+    this.geoFireRim.rotateX(-Math.PI / 2);
+    this.fireZonePool = [];
+    for (let i = 0; i < 8; i++) {
+      const grp = new THREE.Group();
+      const discMat = new THREE.MeshBasicMaterial({
+        map: this.inkSplatTex,
+        color: 0xd9381e,
+        transparent: true,
+        opacity: 0.36,
+        depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -2,
+        polygonOffsetUnits: -2,
+      });
+      const rimMat = new THREE.MeshBasicMaterial({
+        color: 0xf4a026,
+        transparent: true,
+        opacity: 0.84,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      });
+      const disc = new THREE.Mesh(this.geoFireDisc, discMat);
+      const rim = new THREE.Mesh(this.geoFireRim, rimMat);
+      rim.position.y = 0.03;
+      grp.add(disc, rim);
+      grp.visible = false;
+      grp.frustumCulled = false;
+      this.vfxGroup.add(grp);
+      this.fireZonePool.push({ grp, disc, rim, discMat, rimMat });
+    }
 
     // 惊鸿狙击机甲朱砂预警红丝线池
     this.laserPool = this._makePool(6, this.geoUnitBeam, () =>
@@ -382,6 +418,7 @@ export class ParticleSystem {
     for (const sl of this.slashes) sl.mesh.visible = false;
     for (const ar of this.arrows) ar.mesh.visible = false;
     for (const l of this.laserPool) l.visible = false;
+    for (const fz of this.fireZonePool) fz.grp.visible = false;
     for (const fl of this.flyingLimbs) this.scene.remove(fl.mesh);
     this.beams = [];
     this.bolts = [];
@@ -395,6 +432,7 @@ export class ParticleSystem {
     this.slashes = [];
     this.arrows = [];
     this.bladeWaves = [];
+    this.fireZones = [];
     this.flyingLimbs = [];
   }
 
@@ -839,6 +877,34 @@ export class ParticleSystem {
     this.rings.push({ mesh: ring, life: 0.36, maxLife: 0.36, expandRate: 6.8 });
   }
 
+  /** 朱雀焚天明王「焦土墨火阵」：先 1.05s 预警蓄力，再持续 4.6s 燃烧灼伤区域（支持 E 瞬步躲避！） */
+  spawnFireZone(pos, radius = 4.2, warnDur = 1.05, burnDur = 4.6, dps = 22, onIgnite = null) {
+    const slot = this.fireZonePool.find((s) => !s.grp.visible);
+    if (!slot) return null;
+    slot.grp.visible = true;
+    slot.grp.position.set(pos.x, Math.max(0.08, pos.y + 0.08), pos.z);
+    slot.grp.scale.setScalar(radius);
+    slot.discMat.color.setHex(0xe89c28);
+    slot.discMat.opacity = 0.16;
+    slot.rimMat.color.setHex(0xf4b63e);
+    slot.rimMat.opacity = 0.85;
+    const zone = {
+      slot,
+      pos: new THREE.Vector3(pos.x, Math.max(0.05, pos.y), pos.z),
+      radius,
+      warnLeft: warnDur,
+      warnDur,
+      burnLeft: burnDur,
+      burnDur,
+      ignited: false,
+      dps,
+      sparkTimer: 0,
+      onIgnite,
+    };
+    this.fireZones.push(zone);
+    return zone;
+  }
+
   update(dt, hitCheckFn = null, cameraPos = null) {
     if (this.dust) {
       this.dust.rotation.y += dt * 0.022;
@@ -1053,6 +1119,57 @@ export class ParticleSystem {
         const t = r.life / r.maxLife;
         r.mesh.scale.addScalar(r.expandRate * dt);
         r.mesh.material.opacity = t * 0.80;
+      }
+    }
+
+    // 朱雀焚天明王「焦土墨火阵」演进（预警脉动 -> 轰燃焦土 -> 升腾火星与墨火烟）
+    for (let i = this.fireZones.length - 1; i >= 0; i--) {
+      const fz = this.fireZones[i];
+      if (!fz.ignited) {
+        fz.warnLeft -= dt;
+        const pct = 1.0 - Math.max(0, fz.warnLeft) / Math.max(0.1, fz.warnDur);
+        fz.slot.disc.scale.setScalar(0.28 + pct * 0.72);
+        fz.slot.discMat.opacity = 0.14 + pct * 0.24;
+        fz.slot.rim.rotation.y += dt * 2.4;
+        if (fz.warnLeft <= 0) {
+          fz.ignited = true;
+          fz.slot.disc.scale.setScalar(1.0);
+          fz.slot.discMat.color.setHex(0xd42c1a);
+          fz.slot.discMat.opacity = 0.48;
+          fz.slot.rimMat.color.setHex(0xff7624);
+          fz.slot.rimMat.opacity = 0.92;
+          this.spawnInkMist(fz.pos.clone().add(new THREE.Vector3(0, 0.45, 0)), fz.radius * 0.45, 0.75, 0xc8301c, 0.46);
+          if (fz.onIgnite) fz.onIgnite(fz);
+        }
+      } else {
+        fz.burnLeft -= dt;
+        const fade = Math.min(1.0, fz.burnLeft / 0.85);
+        const pulse = 0.42 + Math.sin(performance.now() * 0.012 + i) * 0.10;
+        fz.slot.discMat.opacity = pulse * fade;
+        fz.slot.rimMat.opacity = 0.85 * fade;
+        fz.slot.rim.rotation.y -= dt * 1.6;
+        fz.sparkTimer -= dt;
+        if (fz.sparkTimer <= 0 && fz.burnLeft > 0.3) {
+          fz.sparkTimer = 0.14;
+          const ang = Math.random() * Math.PI * 2;
+          const rr = Math.sqrt(Math.random()) * fz.radius * 0.88;
+          const sp = this._acquire(this.sparkPool);
+          if (sp) {
+            sp.material = Math.random() < 0.65 ? this.sparkMats.cinnabar : this.sparkMats.gold;
+            sp.position.set(fz.pos.x + Math.cos(ang) * rr, fz.pos.y + 0.16, fz.pos.z + Math.sin(ang) * rr);
+            sp.scale.setScalar(1.4);
+            this.sparks.push({
+              mesh: sp,
+              vel: new THREE.Vector3((Math.random() - 0.5) * 1.8, 3.6 + Math.random() * 2.8, (Math.random() - 0.5) * 1.8),
+              life: 0.42,
+              maxLife: 0.42,
+            });
+          }
+        }
+        if (fz.burnLeft <= 0) {
+          fz.slot.grp.visible = false;
+          this.fireZones.splice(i, 1);
+        }
       }
     }
 

@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { applySkinToWeaponObject } from "./weapon-skins.js";
+import { applySkinToWeaponObject, applySkinToHeroObject } from "./weapon-skins.js";
 
 export const WEAPON_ORDER = ["rifle", "railgun", "shotgun", "rocket", "modao", "crossbow"];
 
@@ -529,6 +529,9 @@ export class WeaponManager {
       this.fpArmsGroup.add(hR);
     }
     this._syncFpHandPose(0, 0);
+    if (this.activeSkin && this.activeSkin !== "default") {
+      applySkinToHeroObject(this.fpArmsGroup, this.activeSkin);
+    }
   }
 
   /** 实时驱动第一人称双手贴合当前兵器握把/护木，并与拉泵、换弹、开镜隐匿精准联动 */
@@ -552,11 +555,14 @@ export class WeaponManager {
     this.handR.rotation.set(pose.rRot[0], pose.rRot[1], pose.rRot[2]);
   }
 
-  /** 为全部四把国风兵器实时换装丹青涂装（原器 / 青花瓷 / 错金银 / 朱漆描金） */
+  /** 为全部六把国风兵器 + 第一人称精雕双手护腕实时同步换装丹青涂装 */
   applySkin(skinId = "default") {
     this.activeSkin = skinId || "default";
     for (const m of Object.values(this.models)) {
       applySkinToWeaponObject(m.wrapper, this.activeSkin);
+    }
+    if (this.fpArmsGroup) {
+      applySkinToHeroObject(this.fpArmsGroup, this.activeSkin);
     }
   }
 

@@ -219,7 +219,8 @@ export class GameModeController {
       };
     }
     if (this.modeId === "practice") {
-      const nextLbl = this._nextPracticeBoss === "xuanwu" ? "玄武" : "饕餮";
+      const nextLbl =
+        this._nextPracticeBoss === "xuanwu" ? "玄武" : this._nextPracticeBoss === "zhuque" ? "朱雀" : "饕餮";
       return {
         label: `演武靶场 · 最高单击 ${this.practicePeakHit} | 按 H 召${nextLbl}`,
         value: `实时 DPS ${this.practiceDps}`,
@@ -257,14 +258,22 @@ export class GameModeController {
     const bossKey = this._nextPracticeBoss || "boss";
     const b = g.enemies.spawnEnemy(bossKey, g.player.pos);
     if (b) {
-      this._nextPracticeBoss = bossKey === "boss" ? "xuanwu" : "boss";
+      this._nextPracticeBoss = bossKey === "boss" ? "xuanwu" : bossKey === "xuanwu" ? "zhuque" : "boss";
       g.sound.playWaveStart(true);
+      if (bossKey === "zhuque") g.sound.playPhoenixCry(0);
       const isXw = bossKey === "xuanwu";
+      const isZq = bossKey === "zhuque";
       g.hud.showBanner(
-        isXw ? "靶场试炼 · 玄武镇海巨像降临" : "靶场试炼 · 饕餮镇世巨像降临",
-        isXw
-          ? "演练玄武霜盾三阶段、寒霜震波减速与 E 瞬步破冰！"
-          : "可自由演练三阶段破盾、陌刀弹反与绝技清场！",
+        isZq
+          ? "靶场试炼 · 朱雀焚天明王降临"
+          : isXw
+            ? "靶场试炼 · 玄武镇海巨像降临"
+            : "靶场试炼 · 饕餮镇世巨像降临",
+        isZq
+          ? "演练朱雀三阶段离火盾、焦土焚阵火圈与焚天凤翼火浪！"
+          : isXw
+            ? "演练玄武霜盾三阶段、寒霜震波减速与 E 瞬步破冰！"
+            : "可自由演练三阶段破盾、陌刀弹反与绝技清场！",
         true
       );
       return true;

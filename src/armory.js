@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
-import { applySkinToWeaponObject } from "./weapon-skins.js";
+import { applySkinToWeaponObject, applySkinToHeroObject } from "./weapon-skins.js";
 
 const ARMORY_ITEMS = [
   {
@@ -105,7 +105,7 @@ const ARMORY_ITEMS = [
   {
     key: "boss",
     title: "饕餮镇世巨像",
-    subtitle: "第 3/9 波降临 · 4.2m 青铜饕餮神兽 / 八卦铜钱盾阵",
+    subtitle: "第 3/12 波降临 · 4.2m 青铜饕餮神兽 / 八卦铜钱盾阵",
     desc: "上古青铜饕餮巨首配弯曲冲天鎏金双角、双肩青铜龙头重火炮、胸嵌火灵宝珠弱点，周身四枚公转鎏金方孔八卦古铜钱盾护体。",
     camPos: [4.8, 3.1, 5.4],
     target: [0, 2.1, 0],
@@ -114,11 +114,20 @@ const ARMORY_ITEMS = [
   {
     key: "xuanwu",
     title: "玄武镇海巨像",
-    subtitle: "第 6/12 波降临 · 龟甲青瓷重铠 / 双盘蛇玄冰炮",
+    subtitle: "第 6/15 波降临 · 龟甲青瓷重铠 / 双盘蛇玄冰炮",
     desc: "北方四象镇海巨兽：弧形青瓷错金龟甲穹顶覆盖重铠，双肩盘踞鎏金玄冰蛇首重炮，周身公转水墨玄波八卦盾环，三阶释放寒渊冰雾冲击波迟缓敌手（按 E 瞬步破冰）。",
     camPos: [5.0, 3.2, 5.6],
     target: [0, 2.1, 0],
     scale: 0.88,
+  },
+  {
+    key: "zhuque",
+    title: "朱雀焚天明王",
+    subtitle: "第 9/18 波降临 · 5 万面精雕 / 十六瓣太阳日轮 / 双层展翼",
+    desc: "南方四象离火神禽：凌空展开双层九羽赤金大翼与五尾飞天凤翎，背悬十六瓣炽盛光太阳日轮，双侧悬浮离火凤炉炮。实战中可降下焦土墨火阵与焚天火浪，需灵活运用 E 瞬步走位破阵！",
+    camPos: [2.4, 3.1, 7.6],
+    target: [0, 1.85, 0],
+    scale: 0.78,
   },
 ];
 
@@ -211,6 +220,8 @@ export class ArmoryViewer {
     const isWeapon = ["rifle", "railgun", "shotgun", "rocket", "modao", "crossbow"].includes(info.key);
     if (isWeapon && this.activeSkin !== "default") {
       applySkinToWeaponObject(clone, this.activeSkin);
+    } else if (info.key === "player_hero" && this.activeSkin !== "default") {
+      applySkinToHeroObject(clone, this.activeSkin);
     }
     this.grid.position.y = isWeapon ? -0.34 : info.key === "drone" ? -0.6 : 0;
 
@@ -220,11 +231,14 @@ export class ArmoryViewer {
     return info;
   }
 
-  /** 兵器谱 3D 鉴赏台实时切换兵器丹青涂装预览 */
+  /** 兵器谱 3D 鉴赏台实时切换兵器 & 墨影侠客丹青涂装预览 */
   setWeaponSkin(skinId = "default") {
     this.activeSkin = skinId || "default";
-    if (this.currentObj && ["rifle", "railgun", "shotgun", "rocket", "modao", "crossbow"].includes(this.currentKey)) {
+    if (!this.currentObj) return;
+    if (["rifle", "railgun", "shotgun", "rocket", "modao", "crossbow"].includes(this.currentKey)) {
       applySkinToWeaponObject(this.currentObj, this.activeSkin);
+    } else if (this.currentKey === "player_hero") {
+      applySkinToHeroObject(this.currentObj, this.activeSkin);
     }
   }
 
@@ -258,6 +272,15 @@ export class ArmoryViewer {
     if (this.currentObj) {
       const sring = this.currentObj.getObjectByName("ShieldRing");
       if (sring) sring.rotation.y += dt * 1.4;
+      const wL = this.currentObj.getObjectByName("WingL");
+      const wR = this.currentObj.getObjectByName("WingR");
+      if (wL && wR) {
+        const flap = Math.sin(this.animT * 2.4) * 0.22;
+        wL.rotation.y = flap;
+        wR.rotation.y = -flap;
+      }
+      const halo = this.currentObj.getObjectByName("ZhuqueSunHalo");
+      if (halo) halo.rotation.z += dt * 0.55;
       const rL = this.currentObj.getObjectByName("RotorL");
       const rR = this.currentObj.getObjectByName("RotorR");
       if (rL) rL.rotation.y += dt * 18;

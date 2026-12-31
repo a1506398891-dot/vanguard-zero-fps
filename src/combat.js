@@ -160,8 +160,8 @@ export class CombatSystem {
       g.stats.score += finalScore;
       g.stats.credits += finalCr;
 
-      // 成就统计与新关卡模式目标进度推进
-      g.achievements?.recordKill(res, weaponCfg.id, g.stats.streak, Boolean(g.player.isHoldingBreath));
+      // 成就统计与新关卡模式目标进度推进（同步记录第三人称侠客视角斩杀！）
+      g.achievements?.recordKill(res, weaponCfg.id, g.stats.streak, Boolean(g.player.isHoldingBreath), Boolean(g.player.thirdPerson));
       g.modes?.onEnemyKilled(res, g.loop.lastScopeBlend > 0.45);
       g.mp?.recordHostCoopKill?.(finalScore);
 

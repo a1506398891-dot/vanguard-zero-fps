@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { applySkinToWeaponObject } from "./weapon-skins.js";
+import { applySkinToWeaponObject, applySkinToHeroObject } from "./weapon-skins.js";
 
 /**
  * 本地玩家第三人称 3D 精雕侠客化身控制器（LocalHeroController）
@@ -100,9 +100,21 @@ export class LocalHeroController {
 
   applySkin(skinId = "default") {
     this.activeSkin = skinId || "default";
+    // 先将国风皮肤应用于全部 6 把真实挂载兵器，再应用于 5.2 万面侠客全身装束（仅作用于自身部件）
     for (const wrap of Object.values(this.weaponModels)) {
       applySkinToWeaponObject(wrap, this.activeSkin);
     }
+    // 避开 WeaponAnchor 内已着色的兵器模型，精准为侠客本尊袍服/护甲/披帛/斗笠换装
+    const weaponRoots = new Set(Object.values(this.weaponModels));
+    const skinHeroNode = (node) => {
+      if (weaponRoots.has(node)) return;
+      if (node.isMesh) {
+        applySkinToHeroObject(node, this.activeSkin);
+        return;
+      }
+      for (const ch of node.children || []) skinHeroNode(ch);
+    };
+    if (this.model) skinHeroNode(this.model);
   }
 
   /** 获取第三人称状态下真实持握兵器的世界枪口位置，使弹道射线从侠客手中精雕兵器射出 */

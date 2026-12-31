@@ -201,3 +201,139 @@ export function applySkinToWeaponObject(root, skinId = "default") {
     mat.needsUpdate = true;
   });
 }
+
+const HERO_SKIP_NAMES = new Set(["Visor", "HeroMirrorCore", "OpticGlass", "HoloReticleRing", "HoloReticleDot", "OpticSideGlow"]);
+
+/** 五套国风侠客与第一人称护腕定制换装方案（袍服色 / 丝绸披帛色 / 金属饰件色 / 护腕纹样） */
+const HERO_SKIN_PALETTES = {
+  blue_white: {
+    tunic: 0xdfe8f6,
+    scarf: 0x1c4da4,
+    metal: 0xdce6f2,
+    armor: 0xf4f7fc,
+    emissive: 0x0b1c3a,
+    emissiveInt: 0.12,
+    roughMetal: 0.18,
+    useTex: true,
+  },
+  gold_inlay: {
+    tunic: 0x191f2a,
+    scarf: 0x921b18,
+    metal: 0xf4c852,
+    armor: 0x262d38,
+    emissive: 0x382608,
+    emissiveInt: 0.16,
+    roughMetal: 0.20,
+    useTex: true,
+  },
+  vermilion_gold: {
+    tunic: 0xa41c16,
+    scarf: 0x1d7f5e,
+    metal: 0xf0be44,
+    armor: 0xc2281e,
+    emissive: 0x420b08,
+    emissiveInt: 0.18,
+    roughMetal: 0.20,
+    useTex: true,
+  },
+  ink_god: {
+    tunic: 0x122a32,
+    scarf: 0x1b9682,
+    metal: 0xf8d86c,
+    armor: 0xe6f4f0,
+    emissive: 0x0b363a,
+    emissiveInt: 0.24,
+    roughMetal: 0.16,
+    useTex: true,
+  },
+};
+
+/**
+ * 将五套国风丹青皮肤精细化应用到「墨影侠客全身模型 (player_hero.glb)」与「第一人称双手护腕 (player_arms_fp.glb)」
+ * 自动区分袍服、披帛、金属鎏金饰件与官窑甲片/护腕，保留目镜发光色与原器无损复原能力！
+ */
+export function applySkinToHeroObject(root, skinId = "default") {
+  if (!root) return;
+  const pal = HERO_SKIN_PALETTES[skinId] || null;
+  const tex = pal?.useTex ? getSkinTexture(skinId) : null;
+
+  root.traverse((child) => {
+    if (!child.isMesh || !child.material || HERO_SKIP_NAMES.has(child.name)) return;
+    if (Array.isArray(child.material) || !child.material.isMeshStandardMaterial) return;
+
+    if (!child.userData._heroSkinCloned) {
+      child.material = child.material.clone();
+      child.userData._heroSkinCloned = true;
+      child.userData._origHeroSkin = {
+        color: child.material.color.clone(),
+        map: child.material.map,
+        roughness: child.material.roughness,
+        metalness: child.material.metalness,
+        emissive: child.material.emissive.clone(),
+        emissiveIntensity: child.material.emissiveIntensity,
+        matName: child.material.name || "",
+      };
+    }
+
+    const orig = child.userData._origHeroSkin;
+    const mat = child.material;
+    // 保留强自发光灵玉核心与游墨仙气
+    if (orig.emissiveIntensity > 1.25) return;
+
+    if (!pal || skinId === "default") {
+      mat.color.copy(orig.color);
+      mat.map = orig.map;
+      mat.roughness = orig.roughness;
+      mat.metalness = orig.metalness;
+      mat.emissive.copy(orig.emissive);
+      mat.emissiveIntensity = orig.emissiveIntensity;
+      mat.needsUpdate = true;
+      return;
+    }
+
+    const mName = orig.matName;
+    const nName = child.name || "";
+    const isScarf = nName.includes("Scarf") || nName.includes("SilkTail") || mName.includes("LacquerRed");
+    const isMetal = orig.metalness > 0.58 || mName.includes("Gilt") || mName.includes("Bronze");
+    const isPorcelainArmor = mName.includes("Porcelain") || nName.includes("Bracer") || nName.includes("ChestPlate");
+
+    if (isScarf) {
+      mat.map = orig.map;
+      mat.color.setHex(pal.scarf);
+      mat.roughness = 0.36;
+      mat.metalness = 0.14;
+      mat.emissive.setHex(pal.emissive);
+      mat.emissiveIntensity = pal.emissiveInt * 0.9;
+    } else if (isMetal) {
+      mat.map = orig.map;
+      mat.color.setHex(pal.metal);
+      mat.roughness = pal.roughMetal;
+      mat.metalness = 0.88;
+      mat.emissive.setHex(pal.emissive);
+      mat.emissiveIntensity = pal.emissiveInt * 0.8;
+    } else if (isPorcelainArmor && tex) {
+      mat.map = tex;
+      mat.color.setHex(0xffffff);
+      mat.roughness = 0.20;
+      mat.metalness = skinId === "gold_inlay" ? 0.62 : 0.18;
+      mat.emissive.setHex(pal.emissive);
+      mat.emissiveIntensity = pal.emissiveInt;
+    } else if (mName.includes("Celadon") || nName.includes("Tunic") || nName.includes("Sleeve")) {
+      mat.map = tex || orig.map;
+      mat.color.setHex(pal.tunic);
+      mat.roughness = 0.42;
+      mat.metalness = 0.16;
+      mat.emissive.setHex(pal.emissive);
+      mat.emissiveIntensity = pal.emissiveInt * 0.7;
+    } else {
+      // 斗笠竹编 / 乌木玄甲 / 绑腿保持高级协调质感，微润色彩呼应主题
+      mat.map = orig.map;
+      mat.color.copy(orig.color).lerp(new THREE.Color(pal.armor), 0.32);
+      mat.roughness = Math.min(0.62, orig.roughness);
+      mat.metalness = orig.metalness;
+      mat.emissive.setHex(pal.emissive);
+      mat.emissiveIntensity = pal.emissiveInt * 0.5;
+    }
+    mat.needsUpdate = true;
+  });
+}

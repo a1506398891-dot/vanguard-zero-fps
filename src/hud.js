@@ -568,6 +568,7 @@ export class HUDManager {
     if (boss) {
       this.el.bossWrap.classList.remove("hidden");
       this.el.bossWrap.classList.toggle("xuanwu-boss", Boolean(boss.spec.isXuanwu));
+      this.el.bossWrap.classList.toggle("zhuque-boss", Boolean(boss.spec.isZhuque));
       const info = enemies.getBossPhaseInfo ? enemies.getBossPhaseInfo(boss) : null;
       this.el.bossName.textContent = info ? info.title : boss.spec.name;
       if (this.el.bossWeakpoint) {
@@ -576,7 +577,7 @@ export class HUDManager {
       this.el.bossFill.style.width = `${Math.max(0, (boss.hp / boss.maxHp) * 100)}%`;
     } else {
       this.el.bossWrap.classList.add("hidden");
-      this.el.bossWrap.classList.remove("xuanwu-boss");
+      this.el.bossWrap.classList.remove("xuanwu-boss", "zhuque-boss");
     }
 
     // 关卡目标模式条（守护香炉 / 限时破阵 / 狙击试炼）与当前天时标签

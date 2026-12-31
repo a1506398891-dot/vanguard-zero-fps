@@ -221,10 +221,11 @@ export class MenuUIController {
     g.hud.applyCrosshairSettings(s.crosshairStyle, effectiveChColor);
     g.hud.syncKeyHints(s.keys);
 
-    // 同步皮肤与天时
+    // 同步皮肤与天时（兵器 + 第一人称双手护腕 + 第三人称侠客 + 兵器谱四端同步）
     const validSkin = g.achievements?.isSkinUnlocked(s.selectedSkin) ? s.selectedSkin : "default";
     s.selectedSkin = validSkin;
     g.weapons?.applySkin(validSkin);
+    g.localHero?.applySkin(validSkin);
     g.armory?.setWeaponSkin(validSkin);
     if (g.weather && g.arenaRoot) {
       g.weather.applyWeather(s.selectedWeather || "auto", g.activeMapId, g.arenaRoot);
@@ -527,6 +528,7 @@ export class MenuUIController {
       g.settings.selectedSkin = sid;
       saveSettings(g.settings);
       g.weapons?.applySkin(sid);
+      g.localHero?.applySkin(sid);
       g.armory?.setWeaponSkin(sid);
     });
     document.getElementById("btn-clear-leaderboard").addEventListener("click", () => {

@@ -1525,4 +1525,58 @@ export class SoundEngine {
       this._sweepNoise({ t0: now + 0.02, dur: 0.24, fStart: 5000, fEnd: 1600, q: 2.2, gainPeak: 0.48, bus: this.sfxDry, wetSend: 0.26 });
     }
   }
+
+  /** 朱雀焚天明王专属：空灵清越凤鸣清啸 + 烈焰翼风（支持左右立体声空间定位） */
+  playPhoenixCry(pan = 0) {
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+    const out = this._routeWithPan(pan, this.sfxDry || this.master);
+    // 三重共振凤鸣（基频滑音 + 泛音金石振鸣，清越不刺耳）
+    [
+      { f0: 1180, f1: 2040, f2: 1480, peak: 0.22, type: "triangle" },
+      { f0: 1770, f1: 3060, f2: 2220, peak: 0.11, type: "sine" },
+      { f0: 590, f1: 1020, f2: 740, peak: 0.16, type: "sine" },
+    ].forEach((layer) => {
+      const o = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      o.type = layer.type;
+      o.frequency.setValueAtTime(layer.f0, now);
+      o.frequency.exponentialRampToValueAtTime(layer.f1, now + 0.18);
+      o.frequency.exponentialRampToValueAtTime(layer.f2, now + 0.72);
+      g.gain.setValueAtTime(0.001, now);
+      g.gain.linearRampToValueAtTime(layer.peak, now + 0.06);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.78);
+      o.connect(g);
+      g.connect(out);
+      if (this.sfxReverb) {
+        const wg = this.ctx.createGain();
+        wg.gain.value = 0.42;
+        g.connect(wg);
+        wg.connect(this.sfxReverb);
+      }
+      o.start(now);
+      o.stop(now + 0.82);
+    });
+    // 烈焰凤翼扑展热风
+    this._sweepNoise({
+      t0: now + 0.04, dur: 0.56, fStart: 460, fEnd: 2200, q: 1.0, type: "bandpass",
+      attack: 0.08, gainPeak: 0.34, usePink: true, bus: out, wetSend: 0.36,
+    });
+  }
+
+  /** 朱雀焦土焚阵燃起：低频热浪轰燃 + 朱砂火芯爆裂声（支持左右立体声空间定位） */
+  playFireZoneIgnite(pan = 0) {
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+    const out = this._routeWithPan(pan, this.sfxPunch || this.master);
+    this._punchOsc({
+      t0: now, dur: 0.34, fStart: 155, fEnd: 38, type: "sine",
+      gainPeak: 0.52, bus: out, wetSend: 0.28,
+    });
+    this._sweepNoise({
+      t0: now, dur: 0.44, fStart: 320, fEnd: 1650, q: 0.9, type: "bandpass",
+      attack: 0.04, gainPeak: 0.42, usePink: true, bus: out, wetSend: 0.32,
+    });
+    this._modalRing([880, 1760], [0.10, 0.06], [0.22, 0.14], now + 0.02, 0.24);
+  }
 }
