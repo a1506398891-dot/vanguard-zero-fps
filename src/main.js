@@ -454,12 +454,16 @@ class VanguardZeroGame {
       this.models.player_hero = this._mergeArticulatedModel(this.models.player_hero);
     }
     this.localHero = new LocalHeroController(this.pipeline.worldScene, this.models.player_hero, this.models);
-    // 第三人称 5 射线近平面包络防穿墙裁剪 + 墙体内点兜底保护（贴墙/墙角/斜坡零穿模！）
+    // 第三人称 5 射线近平面包络防穿墙裁剪 + 墙体内点兜底保护（贴墙/墙角/斜坡零穿模 + 零堆分配！）
+    const clipSeg = new THREE.Vector3();
+    const clipDir = new THREE.Vector3();
+    const clipRayStart = new THREE.Vector3();
+    const clipOut = new THREE.Vector3();
     this.player.cameraClipFn = (anchor, desired, camRight = null, camUp = null, pad = 0.26) => {
-      const seg = new THREE.Vector3().subVectors(desired, anchor);
-      const dist = seg.length();
+      clipSeg.subVectors(desired, anchor);
+      const dist = clipSeg.length();
       if (dist < 0.04) return desired;
-      const dir = seg.clone().divideScalar(dist);
+      clipDir.copy(clipSeg).divideScalar(dist);
 
       // 构造 5 条包络射线（中心 + 上/下/左/右偏移）避免相机近平面边缘扎进墙角
       const offsets = [[0, 0]];
@@ -468,33 +472,32 @@ class VanguardZeroGame {
       }
 
       let safeDist = dist;
-      const rayStart = new THREE.Vector3();
       for (const [ox, oy] of offsets) {
-        rayStart.copy(anchor);
-        if (ox !== 0) rayStart.addScaledVector(camRight, ox);
-        if (oy !== 0) rayStart.addScaledVector(camUp, oy);
-        const hit = this.combat.raycastWorldAnalytical(rayStart, dir, dist + 0.42);
+        clipRayStart.copy(anchor);
+        if (ox !== 0) clipRayStart.addScaledVector(camRight, ox);
+        if (oy !== 0) clipRayStart.addScaledVector(camUp, oy);
+        const hit = this.combat.raycastWorldAnalytical(clipRayStart, clipDir, dist + 0.42);
         if (hit && hit.distance < dist + 0.36) {
           safeDist = Math.min(safeDist, Math.max(0.18, hit.distance - 0.34));
         }
       }
 
-      const out = anchor.clone().addScaledVector(dir, Math.min(dist, safeDist));
+      clipOut.copy(anchor).addScaledVector(clipDir, Math.min(dist, safeDist));
       // 最终点兜底检验：绝不允许相机坐标落入任何建筑/围墙 AABB 内部
       const lim = (this.colliders?.arena_half || 36) - 0.42;
-      out.x = THREE.MathUtils.clamp(out.x, -lim, lim);
-      out.z = THREE.MathUtils.clamp(out.z, -lim, lim);
+      clipOut.x = THREE.MathUtils.clamp(clipOut.x, -lim, lim);
+      clipOut.z = THREE.MathUtils.clamp(clipOut.z, -lim, lim);
       for (const b of this.colliders?.boxes || []) {
         const m = 0.22;
         if (
-          out.x > b.min[0] - m && out.x < b.max[0] + m &&
-          out.y > b.min[1] - m && out.y < b.max[1] + m &&
-          out.z > b.min[2] - m && out.z < b.max[2] + m
+          clipOut.x > b.min[0] - m && clipOut.x < b.max[0] + m &&
+          clipOut.y > b.min[1] - m && clipOut.y < b.max[1] + m &&
+          clipOut.z > b.min[2] - m && clipOut.z < b.max[2] + m
         ) {
-          return anchor.clone().addScaledVector(dir, Math.max(0.15, Math.min(safeDist, 0.28)));
+          return clipOut.copy(anchor).addScaledVector(clipDir, Math.max(0.15, Math.min(safeDist, 0.28)));
         }
       }
-      return out;
+      return clipOut;
     };
 
     // 注册非实心特效组跳过焦墨法线勾线预通道，确保墨雾/弹道/枪口火光丝滑无黑框

@@ -132,6 +132,14 @@ export class GameLoop {
         onProjectileDeflected: (proj) => g.combat.onProjectileDeflected(proj),
         onDeflectedHit: (res, pt) => g.combat.onDeflectedHit(res, pt),
         onAudioCue: (key, label, pos, urgent) => g.hud.pushSubtitle(key, label, pos, g.player, urgent),
+        onFireZoneSpawn: (pos, radius, warnDur, burnDur) => {
+          g.mp?.broadcastVfx?.("firezone", {
+            to: [Number(pos.x.toFixed(2)), Number(pos.y.toFixed(2)), Number(pos.z.toFixed(2))],
+            radius,
+            warnDur,
+            burnDur,
+          });
+        },
         onWaveClear: (clearedWave) => {
           if (g.mp?.onHostCoopWaveClear(clearedWave)) return;
           if (!g.modes?.onWaveCleared(clearedWave)) {
@@ -146,6 +154,7 @@ export class GameLoop {
       g.particles.update(worldDt, (p0, p1) => g.combat.rocketHitCheck(p0, p1), g.pipeline.camera.position);
       g.weather?.update(worldDt, g.player.pos);
       g.tutorial.update(realDt);
+      g.touchControls?.syncLiveState?.();
       g.achievements?.update(realDt);
       g.hud.update(worldDt, realDt, g.player, g.weapons, g.enemies, g.stats, scopeBlend, slowMoBlend, scopeRangeInfo, {
         modeObjective: g.modes?.getHudObjective() || null,

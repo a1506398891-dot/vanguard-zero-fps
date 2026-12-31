@@ -79,6 +79,15 @@ export class PlayerController {
     this._tpAnchor = new THREE.Vector3();
     this._tpDesired = new THREE.Vector3();
     this._tpCurrentDist = 2.85;
+    // 240 FPS 热循环零 GC 复用向量池（消除每秒 2000+ 临时 Vector3 堆分配）
+    this._vFwd = new THREE.Vector3();
+    this._vRight = new THREE.Vector3();
+    this._vUp = new THREE.Vector3();
+    this._vWish = new THREE.Vector3();
+    this._vShoulder = new THREE.Vector3();
+    this._vSafeShoulder = new THREE.Vector3();
+    this._vDesiredEnd = new THREE.Vector3();
+    this._vArmDir = new THREE.Vector3();
 
     // 相机扎实后坐力、受击顿挫、横移侧倾、落地微沉
     this.recoilPitch = 0;
@@ -575,10 +584,10 @@ export class PlayerController {
     const hasteMult = this.dashHasteTimer > 0 ? 1.20 : 1.0;
     const styleMult = this.styleMoveMult || 1.0;
     const baseSpeed = (this.rightMouseDown ? 5.2 : this.isSprinting ? 12.8 : 8.7) * this.moveSpeedMult * chillMult * hasteMult * styleMult;
-    const forward = new THREE.Vector3(-Math.sin(this.yaw), 0, -Math.cos(this.yaw));
-    const right = new THREE.Vector3(Math.cos(this.yaw), 0, -Math.sin(this.yaw));
+    const forward = this._vFwd.set(-Math.sin(this.yaw), 0, -Math.cos(this.yaw));
+    const right = this._vRight.set(Math.cos(this.yaw), 0, -Math.sin(this.yaw));
 
-    const wish = new THREE.Vector3();
+    const wish = this._vWish.set(0, 0, 0);
     if (this.isMoving) {
       wish.addScaledVector(forward, moveF / inputLen);
       wish.addScaledVector(right, moveR / inputLen);
@@ -698,43 +707,43 @@ export class PlayerController {
     this.camera.rotation.z = roll;
 
     if (this.thirdPerson && this.scopeBlend < 0.25) {
-      // 第三人称越肩侠客机位：先做右肩安全偏移，再用 5 射线近平面包络防穿墙（贴墙瞬间收紧、离墙平滑回弹！）
+      // 第三人称越肩侠客机位：先做右肩安全偏移，再用 5 射线近平面包络防穿墙（全程零堆分配！）
       this._tpAnchor.set(this.pos.x, this.pos.y + 1.56 - dip, this.pos.z);
-      const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(this.camera.quaternion);
-      const right = new THREE.Vector3(1, 0, 0).applyQuaternion(this.camera.quaternion);
-      const up = new THREE.Vector3(0, 1, 0).applyQuaternion(this.camera.quaternion);
+      const fwd = this._vFwd.set(0, 0, -1).applyQuaternion(this.camera.quaternion);
+      const right = this._vRight.set(1, 0, 0).applyQuaternion(this.camera.quaternion);
+      const up = this._vUp.set(0, 1, 0).applyQuaternion(this.camera.quaternion);
 
-      const shoulderTarget = this._tpAnchor.clone().addScaledVector(right, 0.54);
-      let safeShoulder = shoulderTarget;
+      this._vShoulder.copy(this._tpAnchor).addScaledVector(right, 0.54);
+      this._vSafeShoulder.copy(this._vShoulder);
       if (typeof this.cameraClipFn === "function") {
-        const sClip = this.cameraClipFn(this._tpAnchor, shoulderTarget, right, up, 0.20);
-        if (sClip) safeShoulder = sClip;
+        const sClip = this.cameraClipFn(this._tpAnchor, this._vShoulder, right, up, 0.20);
+        if (sClip) this._vSafeShoulder.copy(sClip);
       }
 
       const maxArm = 2.85;
-      const desiredEnd = safeShoulder.clone().addScaledVector(fwd, -maxArm);
-      desiredEnd.y += 0.20;
-      const minY = Math.max(0.38, this._getSupportHeight(desiredEnd.x, desiredEnd.z, desiredEnd.y) + 0.36);
-      if (desiredEnd.y < minY) desiredEnd.y = minY;
+      this._vDesiredEnd.copy(this._vSafeShoulder).addScaledVector(fwd, -maxArm);
+      this._vDesiredEnd.y += 0.20;
+      const minY = Math.max(0.38, this._getSupportHeight(this._vDesiredEnd.x, this._vDesiredEnd.z, this._vDesiredEnd.y) + 0.36);
+      if (this._vDesiredEnd.y < minY) this._vDesiredEnd.y = minY;
 
-      let clippedPos = desiredEnd;
+      let clippedPos = this._vDesiredEnd;
       if (typeof this.cameraClipFn === "function") {
-        const cPos = this.cameraClipFn(safeShoulder, desiredEnd, right, up, 0.26);
+        const cPos = this.cameraClipFn(this._vSafeShoulder, this._vDesiredEnd, right, up, 0.26);
         if (cPos) clippedPos = cPos;
       }
-      const targetDist = safeShoulder.distanceTo(clippedPos);
+      const targetDist = this._vSafeShoulder.distanceTo(clippedPos);
       // 贴墙缩短距离瞬间响应（零穿模），离墙恢复拉距平滑舒展
       if (targetDist < this._tpCurrentDist || dt <= 0) {
         this._tpCurrentDist = targetDist;
       } else {
         this._tpCurrentDist = THREE.MathUtils.lerp(this._tpCurrentDist, targetDist, Math.min(1, dt * 9.5));
       }
-      const armDir = new THREE.Vector3().subVectors(desiredEnd, safeShoulder);
-      const armLen = armDir.length();
+      this._vArmDir.subVectors(this._vDesiredEnd, this._vSafeShoulder);
+      const armLen = this._vArmDir.length();
       if (armLen > 0.001) {
-        this._tpDesired.copy(safeShoulder).addScaledVector(armDir.divideScalar(armLen), Math.min(armLen, this._tpCurrentDist));
+        this._tpDesired.copy(this._vSafeShoulder).addScaledVector(this._vArmDir.divideScalar(armLen), Math.min(armLen, this._tpCurrentDist));
       } else {
-        this._tpDesired.copy(safeShoulder);
+        this._tpDesired.copy(this._vSafeShoulder);
       }
       const finalMinY = Math.max(0.38, this._getSupportHeight(this._tpDesired.x, this._tpDesired.z, this._tpDesired.y) + 0.36);
       if (this._tpDesired.y < finalMinY) this._tpDesired.y = finalMinY;

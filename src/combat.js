@@ -79,10 +79,20 @@ export class CombatSystem {
     return bestPoint ? { distance: bestDist, point: bestPoint, normal: bestNormal } : null;
   }
 
-  /** 开镜状态下执行 <0.01ms 解析测距，驱动星盘实时测距与破心锁敌读数 */
+  /** 开镜状态下执行 <0.01ms 解析测距，驱动星盘实时测距与破心锁敌读数（同步兼容 PvP 远程对手！） */
   sampleScopeRange(eye, dir) {
     const wHit = this.raycastWorldAnalytical(eye, dir, 160);
     const maxD = wHit ? wHit.distance : 160;
+    if (this.game.mp?.isPvp()) {
+      const pHits = this.game.mp.avatars.raycastPlayersAnalytical(eye, dir, maxD);
+      if (pHits.length > 0) {
+        return {
+          dist: pHits[0].distance,
+          targetName: pHits[0].avatar?.name || "演武对手",
+          isCritAim: pHits[0].isCrit,
+        };
+      }
+    }
     const eHits = this.game.enemies.raycastEnemiesAnalytical(eye, dir, maxD);
     if (eHits.length > 0) {
       return {
@@ -237,7 +247,7 @@ export class CombatSystem {
       const tagStr = tags.length ? `【${tags.join("·")}】` : "";
       const streakTxt = g.stats.streak >= 3 ? ` · ${g.stats.streak}连斩!` : g.stats.streak === 2 ? " · 双斩!" : "";
       g.hud.pushFeed(
-        `斩落 ${res.enemy.spec.name} ${tagStr}+${res.score + streakBonus} (+${res.credits + streakCr} CR)${streakTxt}`,
+        `斩落 ${res.enemy.spec.name} ${tagStr}+${finalScore} (+${finalCr} CR)${streakTxt}`,
         res.isCrit ? "#c92820" : "#1d7f84"
       );
     }
@@ -644,7 +654,7 @@ export class CombatSystem {
           }
         }
         g.particles.spawnBulletTracer(muzzleWorld, endPt, 0xf0be46, 0.044, 3.8, 165);
-        g.mp?.broadcastVfx?.("tracer", { from: [muzzleWorld.x, muzzleWorld.y, muzzleWorld.z], to: [endPt.x, endPt.y, endPt.z], color: 0xf0be46 });
+        g.mp?.broadcastVfx?.("tracer", { fromPos: [muzzleWorld.x, muzzleWorld.y, muzzleWorld.z], to: [endPt.x, endPt.y, endPt.z], color: 0xf0be46 });
       }
     } else if (weaponId === "railgun") {
       // 2. 破云神臂炮 · 观星贯日炮：全穿透超宽青金星束（1.55× 伤害 + 强硬直击退，完整支持 PvP！）
@@ -677,7 +687,7 @@ export class CombatSystem {
         }
       }
       g.particles.spawnRailgunBeam(muzzleWorld, endPt, 0xf0c248, 0x1a7f88);
-      g.mp?.broadcastVfx?.("railgun", { from: [muzzleWorld.x, muzzleWorld.y, muzzleWorld.z], to: [endPt.x, endPt.y, endPt.z], color: 0xf0c248 });
+      g.mp?.broadcastVfx?.("railgun", { fromPos: [muzzleWorld.x, muzzleWorld.y, muzzleWorld.z], to: [endPt.x, endPt.y, endPt.z], color: 0xf0c248 });
       if (wHit) g.particles.spawnInkDecal(wHit.point, wHit.normal, 1.05, 4.5, 0x121720);
     } else if (weaponId === "shotgun") {
       // 3. 碎玉霹雳铳 · 碎玉震雷轰：12 丸宽扇翡翠震雷齐射 + 安全碰撞裁剪水平击退（单发去重永不穿墙！）
@@ -748,7 +758,18 @@ export class CombatSystem {
                 g.mp.reportPvpHit(av.peerId, Math.round(dmg * falloff * 0.55), false, weaponId, av.pos.clone().add(new THREE.Vector3(0, 1.2, 0)));
               }
             }
-          } else if (!g.mp?.isCoopGuest()) {
+          } else if (g.mp?.isCoopGuest()) {
+            for (const e of g.enemies.enemies) {
+              if (!e.alive) continue;
+              const ep = e.group.position.clone().add(new THREE.Vector3(0, 1.1, 0));
+              const d = ep.distanceTo(hitPos);
+              if (d <= splashR + e.spec.radius) {
+                g.stats.shotsHit++;
+                const falloff = Math.max(0.35, 1.0 - d / (splashR + e.spec.radius + 0.5));
+                g.mp.reportGuestEnemyHit(e, Math.round(dmg * falloff), false, 1.0, ep, null, 1.2);
+              }
+            }
+          } else {
             g.enemies.applySplashDamage(hitPos, splashR, dmg, null, (res) => {
               g.stats.shotsHit++;
               this.processDamageResult(res, res.enemy.group.position.clone().add(new THREE.Vector3(0, 1.4, 0)), artCfg);
@@ -921,14 +942,27 @@ export class CombatSystem {
       }
     }
 
-    // 2. 18m 范围内重创全部机关神兽（260 伤害 + 强硬直，同时引爆范围内朱砂火药坛！）
+    // 2. 18m 范围内重创全部机关神兽（260 伤害 + 强硬直，同时引爆范围内朱砂火药坛；合作客机上报房主权威扣血！）
     g.hazards?.detonateInRadius(center, 18.0);
     let ultKills = 0;
     const ultCfg = { id: "ultimate", type: "ultimate", critMultiplier: 1.5, staggerPower: 2.0 };
-    g.enemies.applySplashDamage(center.clone().add(new THREE.Vector3(0, 1.2, 0)), 18.0, 260, null, (r) => {
-      if (r.killed) ultKills++;
-      this.processDamageResult(r, r.enemy.group.position.clone().add(new THREE.Vector3(0, 1.5, 0)), ultCfg);
-    });
+    if (g.mp?.isCoopGuest()) {
+      const blastOrigin = center.clone().add(new THREE.Vector3(0, 1.2, 0));
+      for (const e of g.enemies.enemies) {
+        if (!e.alive) continue;
+        const ep = e.group.position.clone().add(new THREE.Vector3(0, e.spec.isFlying ? 0 : e.spec.height * 0.5, 0));
+        const d = ep.distanceTo(blastOrigin);
+        if (d <= 18.0 + e.spec.radius) {
+          const falloff = Math.max(0.42, 1.0 - d / (18.5 + e.spec.radius));
+          g.mp.reportGuestEnemyHit(e, Math.round(260 * falloff), false, 1.0, ep, null, 2.0);
+        }
+      }
+    } else {
+      g.enemies.applySplashDamage(center.clone().add(new THREE.Vector3(0, 1.2, 0)), 18.0, 260, null, (r) => {
+        if (r.killed) ultKills++;
+        this.processDamageResult(r, r.enemy.group.position.clone().add(new THREE.Vector3(0, 1.5, 0)), ultCfg);
+      });
+    }
 
     g.hud.showBanner(
       "泼墨江山 · 墨龙破阵！",
@@ -995,7 +1029,7 @@ export class CombatSystem {
     g.ui.showGameOver(acc, opts);
   }
 
-  /** 火箭弹飞行帧间扫掠碰撞检测 */
+  /** 火箭弹飞行帧间扫掠碰撞检测（同步支持 PvP 直接命人即爆！） */
   rocketHitCheck(prevPos, nextPos) {
     const dir = this._tmpDir.subVectors(nextPos, prevPos);
     const dist = dir.length();
@@ -1003,6 +1037,10 @@ export class CombatSystem {
     dir.divideScalar(dist);
     const wHit = this.raycastWorldAnalytical(prevPos, dir, dist + 0.25);
     if (wHit) return wHit.point;
+    if (this.game.mp?.isPvp()) {
+      const pHits = this.game.mp.avatars.raycastPlayersAnalytical(prevPos, dir, dist + 0.40);
+      if (pHits.length > 0) return pHits[0].point;
+    }
     const eHits = this.game.enemies.raycastEnemiesAnalytical(prevPos, dir, dist + 0.35);
     if (eHits.length > 0) return eHits[0].point;
     return null;

@@ -455,6 +455,10 @@ export class RemoteAvatarManager {
       g.particles.spawnBossShockwave(from, 16.0);
     } else if (msg.kind === "beacon" && from) {
       g.particles.spawnInkMist(from.clone().add(new THREE.Vector3(0, 1.6, 0)), 1.3, 1.2, 0xe2b24e, 0.65);
+    } else if (msg.kind === "firezone" && to) {
+      g.particles.spawnFireZone(to, msg.radius || 4.2, msg.warnDur || 1.05, msg.burnDur || 4.6, 22, () => {
+        g.sound?.playFireZoneIgnite?.(g.sound.computePan(to, g.player.pos, g.player.yaw));
+      });
     }
   }
 
@@ -480,7 +484,8 @@ export class RemoteAvatarManager {
     for (const av of this.avatars.values()) {
       if (!av.alive || !av.group.visible) continue;
       const p = av.pos;
-      this._sphere.set(new THREE.Vector3(p.x, p.y + 1.62, p.z), 0.34);
+      this._sphere.center.set(p.x, p.y + 1.62, p.z);
+      this._sphere.radius = 0.34;
       if (ray.intersectSphere(this._sphere, this._hitPt)) {
         const d = origin.distanceTo(this._hitPt);
         if (d > 0.1 && d < maxDist) {

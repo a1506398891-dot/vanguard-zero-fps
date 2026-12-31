@@ -199,7 +199,8 @@ export class CourtyardHazardSystem {
     let bestDist = maxDist;
     for (const j of this.jars) {
       if (!j.alive) continue;
-      this._sphere.set(new THREE.Vector3(j.pos.x, j.pos.y + 0.65, j.pos.z), 0.72);
+      this._sphere.center.set(j.pos.x, j.pos.y + 0.65, j.pos.z);
+      this._sphere.radius = 0.72;
       if (ray.intersectSphere(this._sphere, this._hitPt)) {
         const d = origin.distanceTo(this._hitPt);
         if (d > 0.1 && d < bestDist) {

@@ -574,6 +574,7 @@ export class MenuUIController {
     document.getElementById("btn-restart").addEventListener("click", () => g.startNewMatch());
     document.getElementById("btn-back-menu").addEventListener("click", () => {
       if (g.mp?.active) g.mp.leaveRoom();
+      g.modes?.deactivate?.();
       this.refreshMenuCards();
       this.setMode("menu");
     });
@@ -581,6 +582,7 @@ export class MenuUIController {
     document.getElementById("btn-retry").addEventListener("click", () => g.startNewMatch());
     document.getElementById("btn-over-menu").addEventListener("click", () => {
       if (g.mp?.active) g.mp.leaveRoom();
+      g.modes?.deactivate?.();
       this.refreshMenuCards();
       this.setMode("menu");
     });

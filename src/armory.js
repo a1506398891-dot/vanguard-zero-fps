@@ -189,13 +189,30 @@ export class ArmoryViewer {
     this.scene.environmentIntensity = 1.3;
   }
 
+  /** 释放当前鉴赏模型的全部独立克隆材质，防止反复切换 14 件兵器谱时产生 GPU 显存泄漏 */
+  _disposeCurrentObj() {
+    if (!this.currentObj) return;
+    const disposed = new Set();
+    this.currentObj.traverse((c) => {
+      if (!c.isMesh || !c.material) return;
+      const list = Array.isArray(c.material) ? c.material : [c.material];
+      for (const m of list) {
+        if (m && !disposed.has(m)) {
+          disposed.add(m);
+          try {
+            m.dispose();
+          } catch (_) {}
+        }
+      }
+    });
+    this.pivot.remove(this.currentObj);
+    this.currentObj = null;
+  }
+
   showModel(key) {
     const info = ARMORY_ITEMS.find((i) => i.key === key) || ARMORY_ITEMS[0];
     this.currentKey = info.key;
-    if (this.currentObj) {
-      this.pivot.remove(this.currentObj);
-      this.currentObj = null;
-    }
+    this._disposeCurrentObj();
     const tpl = this.models[info.key];
     if (!tpl) return info;
 

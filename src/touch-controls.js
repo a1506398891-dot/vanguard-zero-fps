@@ -49,6 +49,25 @@ export class TouchControlsController {
     if (!show) this.resetInputs();
   }
 
+  /** 战斗帧同步触控开镜/格挡按钮状态（阵亡复生、换弹结束或切换陌刀/远程兵器时自动保持一致） */
+  syncLiveState() {
+    if (!this.enabled) return;
+    const p = this.game.player;
+    const w = this.game.weapons;
+    const adsBtn = document.getElementById("touch-btn-ads");
+    if (!p || !adsBtn) return;
+
+    if (!p.alive || (this.adsToggled && !p.rightMouseDown)) {
+      this.adsToggled = false;
+      p.rightMouseDown = false;
+      adsBtn.classList.remove("active");
+    }
+    const wantLabel = w?.config?.isMelee ? "格挡" : "开镜";
+    if (adsBtn.textContent !== wantLabel) {
+      adsBtn.textContent = wantLabel;
+    }
+  }
+
   resetInputs() {
     this.joyTouchId = null;
     this.lookTouchId = null;

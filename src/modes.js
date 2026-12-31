@@ -130,6 +130,18 @@ export class GameModeController {
     return new THREE.Vector3(0, 0, 13.0);
   }
 
+  /** 退出战局、返回卷首或切入联机前彻底停用单人玩法规则、隐藏 3D 香炉并解除武器锁定 */
+  deactivate() {
+    const g = this.game;
+    this.active = false;
+    this.finished = false;
+    this.timeLeft = 0;
+    this.progress = 0;
+    if (this.censerGroup) this.censerGroup.visible = false;
+    g.weapons?.setModeOverrides?.(null);
+    if (g.player) g.player.practiceImmortal = false;
+  }
+
   /** 每局开始时按选定模式初始化规则、武器限制与场景物体 */
   startMode(modeId) {
     const g = this.game;

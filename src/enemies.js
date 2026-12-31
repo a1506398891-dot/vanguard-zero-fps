@@ -1139,9 +1139,10 @@ export class EnemyManager {
             player.pos.y,
             THREE.MathUtils.clamp(player.pos.z + offsetZ, -lim, lim)
           );
+          const fzRadius = e.bossPhase === 3 ? 4.8 : 4.1;
           this.particles.spawnFireZone(
             fzPos,
-            e.bossPhase === 3 ? 4.8 : 4.1,
+            fzRadius,
             1.05,
             4.6,
             Math.round(22 * this.difficulty.enemyDmgMult),
@@ -1149,6 +1150,7 @@ export class EnemyManager {
               this.sound.playFireZoneIgnite(this.sound.computePan(zone.pos, player.pos, player.yaw));
             }
           );
+          callbacks.onFireZoneSpawn?.(fzPos, fzRadius, 1.05, 4.6);
         }
         callbacks.onAudioCue?.("zhuque_firezone", "危急：朱雀焦土墨火阵预警！按 E 瞬步撤离火圈", player.pos, true);
         e.bossFireZoneTimer = e.bossPhase === 3 ? 5.2 : e.bossPhase === 2 ? 6.2 : 7.8;
@@ -1721,28 +1723,52 @@ export class EnemyManager {
       }
     }
 
-    // 4C. 朱雀焦土墨火阵区域持续灼伤检测（站在已燃起的火圈内每 0.45s 灼伤一次，瞬步无敌帧可免疫穿过！）
-    if (player.alive && onPlayerHit && this.particles.fireZones?.length > 0) {
-      let inFireDps = 0;
-      let fireSrc = null;
-      for (const fz of this.particles.fireZones) {
-        if (!fz.ignited) continue;
-        const fdist = Math.hypot(playerPos.x - fz.pos.x, playerPos.z - fz.pos.z);
-        if (fdist <= fz.radius && Math.abs(playerPos.y - fz.pos.y) < 1.35) {
-          if (fz.dps > inFireDps) {
-            inFireDps = fz.dps;
-            fireSrc = fz.pos;
+    // 4C. 朱雀焦土墨火阵区域持续灼伤检测（站在已燃起的火圈内每 0.45s 灼伤一次，瞬步无敌帧可免疫穿过，同步支持联机合作队友！）
+    if (this.particles.fireZones?.length > 0) {
+      if (player.alive && onPlayerHit) {
+        let inFireDps = 0;
+        let fireSrc = null;
+        for (const fz of this.particles.fireZones) {
+          if (!fz.ignited) continue;
+          const fdist = Math.hypot(playerPos.x - fz.pos.x, playerPos.z - fz.pos.z);
+          if (fdist <= fz.radius && Math.abs(playerPos.y - fz.pos.y) < 1.35) {
+            if (fz.dps > inFireDps) {
+              inFireDps = fz.dps;
+              fireSrc = fz.pos;
+            }
           }
         }
-      }
-      if (inFireDps > 0) {
-        this._fireZoneBurnAccum = (this._fireZoneBurnAccum || 0) + dt;
-        if (this._fireZoneBurnAccum >= 0.45) {
+        if (inFireDps > 0) {
+          this._fireZoneBurnAccum = (this._fireZoneBurnAccum || 0) + dt;
+          if (this._fireZoneBurnAccum >= 0.45) {
+            this._fireZoneBurnAccum = 0;
+            onPlayerHit(Math.max(4, Math.round(inFireDps * 0.45)), fireSrc.clone());
+          }
+        } else {
           this._fireZoneBurnAccum = 0;
-          onPlayerHit(Math.max(4, Math.round(inFireDps * 0.45)), fireSrc.clone());
         }
-      } else {
-        this._fireZoneBurnAccum = 0;
+      }
+
+      if (callbacks.coopTargets?.length > 0 && callbacks.onCoopAllyHit) {
+        this._coopFireZoneBurnAccum = (this._coopFireZoneBurnAccum || 0) + dt;
+        if (this._coopFireZoneBurnAccum >= 0.45) {
+          this._coopFireZoneBurnAccum = 0;
+          for (const ally of callbacks.coopTargets) {
+            let bestDps = 0;
+            let bestSrc = null;
+            for (const fz of this.particles.fireZones) {
+              if (!fz.ignited) continue;
+              const fd = Math.hypot(ally.pos.x - fz.pos.x, ally.pos.z - fz.pos.z);
+              if (fd <= fz.radius && Math.abs(ally.pos.y - fz.pos.y) < 1.35 && fz.dps > bestDps) {
+                bestDps = fz.dps;
+                bestSrc = fz.pos;
+              }
+            }
+            if (bestDps > 0) {
+              callbacks.onCoopAllyHit(ally.id, Math.max(4, Math.round(bestDps * 0.45)), bestSrc);
+            }
+          }
+        }
       }
     }
 

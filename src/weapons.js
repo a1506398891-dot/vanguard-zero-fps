@@ -330,6 +330,8 @@ export class WeaponManager {
     this.guardBlend = 0;
     this.triggerLatch = false;
     this._lastConsumedTap = 0;
+    this._autoReloadTimer = 0;
+    this._vBasePos = new THREE.Vector3();
 
     this.kickZ = 0;
     this.kickPitch = 0;
@@ -632,6 +634,8 @@ export class WeaponManager {
     }
     this.reloading = false;
     this.reloadProgress = 0;
+    this._autoReloadTimer = 0;
+    this.modeOverrides = null;
     this.fireCooldown = 0;
     this.artCooldown = 0;
     this.artMaxCooldown = WEAPON_ARTS.rifle.cooldown;
@@ -671,6 +675,7 @@ export class WeaponManager {
     if (!WEAPON_CONFIGS[id] || id === this.currentId) return;
     this.reloading = false;
     this.reloadProgress = 0;
+    this._autoReloadTimer = 0;
     this.pumpTimer = 0;
     this.currentId = id;
     this.switchAnim = 1.0;
@@ -688,7 +693,9 @@ export class WeaponManager {
     if (this.reloading || this.config.isMelee) return;
     const maxMag = this.getMagSize();
     const st = this.state;
-    if (st.ammo >= maxMag || st.reserve <= 0) return;
+    const hasReserve = st.reserve > 0 || Boolean(this.modeOverrides?.infiniteReserve);
+    if (st.ammo >= maxMag || !hasReserve) return;
+    this._autoReloadTimer = 0;
     this.reloading = true;
     this.reloadProgress = 0;
     this.sound.playReload(this.currentId);
@@ -720,6 +727,7 @@ export class WeaponManager {
     this.artCooldown = art.cooldown;
     this.reloading = false;
     this.reloadProgress = 0;
+    this._autoReloadTimer = 0;
     this.fireCooldown = Math.max(this.fireCooldown, 0.24);
 
     if (cfg.isMelee) {
@@ -831,6 +839,19 @@ export class WeaponManager {
       modelInfo.pumpNode.position.copy(modelInfo.pumpOrigPos);
     }
 
+    // 帧驱动空弹自动换弹（替代原始 setTimeout：暂停/切枪/阵亡自动中止，绝不误播换弹音效！）
+    if (this._autoReloadTimer > 0) {
+      if (!player.alive || this.reloading || st.ammo > 0) {
+        this._autoReloadTimer = 0;
+      } else {
+        this._autoReloadTimer -= dt;
+        if (this._autoReloadTimer <= 0) {
+          this._autoReloadTimer = 0;
+          this.startReload();
+        }
+      }
+    }
+
     // 射击触发检测（结合输入点击缓冲：同帧按下并松开或略早于冷却结束的快速点射 100% 必发、零漏弹！）
     const tapCount = player.fireTapCount || 0;
     const hasFreshTap = tapCount !== this._lastConsumedTap && (player.fireBufferTimer || 0) > 0;
@@ -869,7 +890,7 @@ export class WeaponManager {
     }
 
     const adsTarget = modelInfo ? modelInfo.computedAdsPos : cfg.adsFallback;
-    const basePos = cfg.hipPos.clone().lerp(adsTarget, this.adsBlend);
+    const basePos = this._vBasePos.copy(cfg.hipPos).lerp(adsTarget, this.adsBlend);
     const t = performance.now() * 0.001;
     const moveFactor = player.isMoving && player.onGround ? (player.isSprinting ? 1.6 : 1.0) : 0.0;
     const swayAmt = 1.0 - this.adsBlend * 0.88;
@@ -1021,9 +1042,7 @@ export class WeaponManager {
     }
 
     if (st.ammo === 0 && (st.reserve > 0 || this.modeOverrides?.infiniteReserve)) {
-      setTimeout(() => {
-        if (this.state.ammo === 0 && !this.reloading) this.startReload();
-      }, 240);
+      this._autoReloadTimer = 0.24;
     }
   }
 }

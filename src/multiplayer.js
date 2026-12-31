@@ -459,6 +459,7 @@ export class MultiplayerController {
     g.hud.clearBanner();
 
     g.enemies.setDifficulty(DIFFICULTIES[this.difficultyId] || DIFFICULTIES.elite);
+    g.modes?.deactivate?.();
     g.player.reset(false);
     g.weapons.reset(false);
     g.applyAllBlessings();
@@ -966,7 +967,8 @@ export class MultiplayerController {
       this._coopNextWaveTimer -= dt;
       if (this._coopNextWaveTimer <= 0) {
         g.enemies.startNextWave((wave, isBoss, count) => {
-          const bossLabel = wave % 6 === 0 ? "玄武镇海巨像降临" : "饕餮镇世巨像降临";
+          const cyc = Math.floor(wave / 3) % 3;
+          const bossLabel = cyc === 0 ? "朱雀焚天明王降临" : cyc === 2 ? "玄武镇海巨像降临" : "饕餮镇世巨像降临";
           const title = isBoss ? `警讯：第 ${wave} 波 · ${bossLabel}` : `第 ${wave} 波 机关神兽来袭`;
           const sub = `侦得 ${count} 尊敌方机关神兽踏入阵中`;
           g.hud.showBanner(title, sub, isBoss);
