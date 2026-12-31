@@ -8,8 +8,9 @@
   <meta property="og:type" content="website" />
   <meta property="og:title" content="墨影先锋 | VANGUARD ZERO · 水墨丹青 3D 射击" />
   <meta property="og:description" content="宋风青绿水墨 × Blender 5.3 × Three.js WebGL2 实时焦墨勾线 3D 射击游戏，打开浏览器即刻挥毫入阵！" />
-  <meta property="og:image" content="./assets/renders/showcase_arena.webp" />
+  <meta property="og:image" content="./assets/renders/cover_hero.jpg" />
   <meta name="theme-color" content="#161b22" />
+  <link rel="preload" as="image" href="./assets/renders/cover_hero.webp" />
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect x='4' y='4' width='56' height='56' rx='10' fill='%23c22820' stroke='%238a1812' stroke-width='4'/%3E%3Crect x='10' y='10' width='44' height='44' rx='5' fill='none' stroke='%23faf2e4' stroke-opacity='0.5' stroke-width='2'/%3E%3Ctext x='32' y='44' text-anchor='middle' font-family='STKaiti,KaiTi,serif' font-size='34' font-weight='900' fill='%23faf2e4'%3E%E5%A2%A8%3C/text%3E%3C/svg%3E" />
   <link rel="stylesheet" href="./style.css" />
   <script type="importmap">
@@ -24,11 +25,12 @@
 <body>
   <canvas id="game-canvas"></canvas>
 
-  <!-- 1. 加载画卷 -->
-  <div id="loading-screen" class="overlay-screen">
+  <!-- 1. 加载画卷（融入卷首国风插画：左载进度、右赏侠客红日） -->
+  <div id="loading-screen" class="overlay-screen loading-with-cover">
+    <div class="cover-art-backdrop" aria-hidden="true"></div>
     <div class="glass-card loading-card">
-      <div class="brand-badge">水墨丹青 · BLENDER 5.3 × 山水 HDRI × 实时焦墨勾线</div>
-      <div class="title-seal-row center">
+      <div class="brand-badge">水墨丹青 · BLENDER 5.3 × 实时焦墨勾线</div>
+      <div class="title-seal-row">
         <h1>墨影先锋</h1>
         <span class="seal-stamp">墨影</span>
       </div>
@@ -38,8 +40,10 @@
     </div>
   </div>
 
-  <!-- 2. 主菜单（极简留白宋风卷首：三境山水 + 阵法难度紧凑选单 + 安全残卷续战） -->
-  <div id="menu-screen" class="overlay-screen hidden">
+  <!-- 2. 主菜单（左卷右画宋风卷首：右侧完整裸露斗笠侠客红日插画，左侧精简卷轴选单） -->
+  <div id="menu-screen" class="overlay-screen menu-with-cover hidden" data-map="arena">
+    <div id="menu-cover-bg" class="cover-art-backdrop menu-cover" aria-hidden="true"></div>
+    <button id="btn-toggle-menu-cover" class="cover-toggle-btn" type="button" title="在卷首插画与实时 3D 山水间切换">实景窥境</button>
     <div class="menu-layout">
       <div class="menu-hero glass-card">
         <div class="menu-head-bar">
@@ -47,9 +51,8 @@
             <div class="title-seal-row">
               <h1 class="hero-title">墨影先锋</h1>
               <span class="seal-stamp large">墨影</span>
-              <span class="hero-en">VANGUARD ZERO</span>
             </div>
-            <p class="hero-sub">宋风青绿水墨 · 六兵七兽三首领 · 第一/第三人称双视角</p>
+            <p class="hero-sub">VANGUARD ZERO · 六兵七兽三首领 · 第一/第三人称双视角</p>
           </div>
           <div class="menu-best-pill">
             <span>最高战绩</span>
@@ -60,33 +63,29 @@
         <div class="section-label">择一境山水</div>
         <div id="map-selector" class="map-grid"></div>
 
-        <div class="menu-config-split">
-          <div class="menu-config-col">
-            <div class="section-label">阵法模式</div>
-            <div id="mode-selector" class="mode-grid compact"></div>
-          </div>
-          <div class="menu-config-col diff-col">
-            <div class="section-label">锋芒难度</div>
-            <div id="diff-selector" class="diff-grid compact"></div>
-          </div>
-        </div>
+        <div class="section-label">阵法模式</div>
+        <div id="mode-selector" class="mode-grid compact"></div>
+
+        <div class="section-label">锋芒难度</div>
+        <div id="diff-selector" class="diff-grid compact"></div>
+
         <div id="menu-selection-summary" class="menu-selection-summary"></div>
 
         <div class="menu-footer">
           <div class="menu-actions">
             <div class="menu-primary-row">
               <button id="btn-play" class="btn-primary">挥毫入阵</button>
-              <button id="btn-open-mp" class="btn-accent mp-entry-btn">结伴联机 (P2P)</button>
+              <button id="btn-open-mp" class="btn-accent mp-entry-btn">结伴联机</button>
             </div>
             <div id="continue-row" class="continue-row hidden">
               <button id="btn-continue" class="btn-accent hidden">续写残卷 · 继续上次进度</button>
-              <button id="btn-discard-save" class="btn-ghost discard-save-btn" title="放弃当前残卷进度">放弃残卷</button>
+              <button id="btn-discard-save" class="btn-ghost discard-save-btn" title="放弃当前残卷进度">放弃</button>
             </div>
             <div class="menu-sub-actions four-col">
-              <button id="btn-armory" class="btn-secondary">兵器人物谱 (14)</button>
-              <button id="btn-open-achievements" class="btn-secondary">成就与涂装 (0/42)</button>
-              <button id="btn-open-settings" class="btn-secondary">画质 / 触控 / 按键</button>
-              <button id="btn-open-leaderboard" class="btn-secondary">战绩风云榜</button>
+              <button id="btn-armory" class="btn-secondary">兵器谱 (14)</button>
+              <button id="btn-open-achievements" class="btn-secondary">成就涂装 (0/42)</button>
+              <button id="btn-open-settings" class="btn-secondary">画质 / 触控</button>
+              <button id="btn-open-leaderboard" class="btn-secondary">风云榜</button>
             </div>
           </div>
         </div>

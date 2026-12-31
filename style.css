@@ -141,56 +141,142 @@ html, body {
   border-radius: 3px;
 }
 
-/* 加载画卷 */
-.loading-card { width: min(520px, 92vw); padding: 36px; text-align: center; }
-.loading-card h1 { font-family: var(--serif); font-size: 40px; letter-spacing: 0.16em; color: var(--ink); }
-.loading-sub { font-size: 13px; letter-spacing: 0.22em; color: var(--ink-muted); margin: 6px 0 20px; }
+/* 加载画卷与卷首插画背景层（左卷右画：完整呈现斗笠侠客、青瓷长铳、红日与云海古阁！） */
+.loading-with-cover,
+.menu-with-cover {
+  justify-content: flex-start;
+  padding: 18px clamp(18px, 3.6vw, 52px);
+  background: #ede4d3;
+  backdrop-filter: none;
+}
+.menu-with-cover.preview-3d {
+  background: radial-gradient(circle at 30% 50%, rgba(236, 229, 214, 0.24), rgba(18, 22, 28, 0.42));
+}
+.cover-art-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  background-image: url("./assets/renders/cover_hero.webp");
+  background-size: cover;
+  background-position: right center;
+  background-repeat: no-repeat;
+  transition: opacity 0.36s ease, filter 0.45s ease;
+  pointer-events: none;
+}
+/* 左侧柔顺宣纸羽化，让卷轴卡片与右侧插画浑然一体、毫不生硬 */
+.cover-art-backdrop::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    90deg,
+    rgba(244, 237, 223, 0.72) 0%,
+    rgba(244, 237, 223, 0.40) 34%,
+    rgba(244, 237, 223, 0.04) 52%,
+    rgba(244, 237, 223, 0.0) 100%
+  );
+  transition: background 0.45s ease;
+}
+/* 三境地图切换时，卷首插画随「云海 / 赤壁 / 月夜」氛围细腻流转 */
+#menu-screen[data-map="foundry"] .menu-cover {
+  filter: sepia(0.22) saturate(1.22) brightness(0.95) contrast(1.04);
+}
+#menu-screen[data-map="foundry"] .menu-cover::after {
+  background: linear-gradient(
+    90deg,
+    rgba(246, 225, 200, 0.76) 0%,
+    rgba(232, 186, 146, 0.36) 38%,
+    rgba(196, 72, 28, 0.14) 72%,
+    rgba(148, 36, 16, 0.22) 100%
+  );
+}
+#menu-screen[data-map="skyport"] .menu-cover {
+  filter: hue-rotate(-14deg) saturate(0.76) brightness(0.74) contrast(1.08);
+}
+#menu-screen[data-map="skyport"] .menu-cover::after {
+  background: linear-gradient(
+    90deg,
+    rgba(220, 232, 244, 0.68) 0%,
+    rgba(42, 74, 114, 0.30) 42%,
+    rgba(16, 36, 68, 0.36) 100%
+  );
+}
+.menu-with-cover.preview-3d .menu-cover {
+  opacity: 0;
+}
+.cover-toggle-btn {
+  position: fixed;
+  bottom: 18px;
+  right: 20px;
+  z-index: 2;
+  padding: 6px 13px;
+  font-family: var(--serif);
+  font-size: 12.5px;
+  letter-spacing: 0.08em;
+  color: var(--ink);
+  background: rgba(249, 244, 232, 0.88);
+  border: 1.5px solid rgba(28, 34, 42, 0.42);
+  border-radius: 4px;
+  box-shadow: 0 4px 14px rgba(14, 18, 24, 0.24);
+}
+.cover-toggle-btn:hover {
+  border-color: var(--cinnabar);
+  color: var(--cinnabar);
+}
+.loading-card { position: relative; z-index: 1; width: min(440px, 90vw); padding: 30px 32px; text-align: left; }
+.loading-card h1 { font-family: var(--serif); font-size: 38px; letter-spacing: 0.16em; color: var(--ink); }
+.loading-sub { font-size: 12.5px; letter-spacing: 0.20em; color: var(--ink-muted); margin: 6px 0 18px; }
 .loading-bar { height: 5px; background: rgba(22, 27, 34, 0.12); border-radius: 3px; overflow: hidden; margin-bottom: 12px; }
 #loading-bar-fill { width: 0%; height: 100%; background: linear-gradient(90deg, var(--ink), var(--cinnabar)); transition: width 0.25s ease; }
 .loading-status { font-size: 13px; color: var(--ink-soft); }
 
-/* 主菜单（留白疏朗宋风卷首，信息层级清晰无拥挤感） */
-.menu-layout { width: min(920px, 95vw); }
-.menu-hero { padding: 20px 26px 18px; display: flex; flex-direction: column; gap: 10px; }
+/* 主菜单（左卷右画：仅占左侧 ~40% 宣纸留白，完整裸露右侧侠客红日重檐阁！） */
+.menu-layout { position: relative; z-index: 1; width: min(504px, 43vw); min-width: 448px; }
+.menu-hero {
+  padding: 16px 20px 15px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  background:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='28' height='28' viewBox='0 0 28 28'%3E%3Cpath d='M2 24V2h22M7 18V7h11' fill='none' stroke='%23b88228' stroke-width='1.6' stroke-opacity='0.65'/%3E%3C/svg%3E") 8px 8px / 22px 22px no-repeat,
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='28' height='28' viewBox='0 0 28 28'%3E%3Cpath d='M26 24V2H4M21 18V7H10' fill='none' stroke='%23b88228' stroke-width='1.6' stroke-opacity='0.65'/%3E%3C/svg%3E") calc(100% - 8px) 8px / 22px 22px no-repeat,
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='28' height='28' viewBox='0 0 28 28'%3E%3Cpath d='M2 4v22h22M7 10v11h11' fill='none' stroke='%23b88228' stroke-width='1.6' stroke-opacity='0.65'/%3E%3C/svg%3E") 8px calc(100% - 8px) / 22px 22px no-repeat,
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='28' height='28' viewBox='0 0 28 28'%3E%3Cpath d='M26 4v22H4M21 10v11H10' fill='none' stroke='%23b88228' stroke-width='1.6' stroke-opacity='0.65'/%3E%3C/svg%3E") calc(100% - 8px) calc(100% - 8px) / 22px 22px no-repeat,
+    linear-gradient(168deg, rgba(249, 244, 232, 0.90), rgba(240, 232, 214, 0.87));
+}
 .menu-head-bar {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  gap: 16px;
-  padding-bottom: 8px;
+  gap: 12px;
+  padding-bottom: 7px;
   border-bottom: 1px solid rgba(22, 27, 34, 0.14);
 }
 .menu-best-pill {
   text-align: right;
-  padding: 6px 14px;
+  padding: 5px 11px;
   background: linear-gradient(155deg, rgba(226, 178, 78, 0.18), rgba(255, 252, 245, 0.72));
   border: 1px solid rgba(184, 130, 40, 0.45);
   border-radius: 5px;
   flex-shrink: 0;
 }
-.menu-best-pill span { display: block; font-size: 10.5px; color: var(--ink-muted); letter-spacing: 0.08em; }
-.menu-best-pill strong { font-size: 20px; font-family: var(--serif); }
-.menu-config-split {
-  display: grid;
-  grid-template-columns: 1.65fr 1fr;
-  gap: 14px;
-  align-items: start;
-}
-.menu-config-col .section-label { margin-top: 2px; }
+.menu-best-pill span { display: block; font-size: 10px; color: var(--ink-muted); letter-spacing: 0.08em; }
+.menu-best-pill strong { font-size: 18px; font-family: var(--serif); }
 .menu-selection-summary {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 8px;
-  padding: 7px 12px;
+  gap: 6px;
+  padding: 6px 10px;
   border-radius: 5px;
-  background: rgba(255, 252, 245, 0.72);
+  background: rgba(255, 252, 245, 0.74);
   border: 1px solid rgba(28, 34, 42, 0.14);
-  font-size: 12px;
+  font-size: 11.5px;
+  line-height: 1.4;
   color: var(--ink-soft);
 }
 .menu-selection-summary .sum-pill {
-  padding: 1px 7px;
+  padding: 1px 6px;
   border-radius: 3px;
   background: rgba(194, 40, 32, 0.12);
   color: var(--cinnabar);
@@ -201,18 +287,18 @@ html, body {
 .continue-row {
   display: grid;
   grid-template-columns: 1fr auto;
-  gap: 8px;
+  gap: 6px;
 }
-.discard-save-btn { padding: 8px 14px; font-size: 12.5px; white-space: nowrap; }
+.discard-save-btn { padding: 7px 12px; font-size: 12px; white-space: nowrap; }
 .hero-title {
   position: relative;
   font-family: var(--serif);
-  font-size: clamp(32px, 3.6vw, 44px);
+  font-size: clamp(28px, 3vw, 36px);
   font-weight: 900;
-  letter-spacing: 0.16em;
+  letter-spacing: 0.14em;
   line-height: 1.04;
   color: var(--ink);
-  text-shadow: 2px 3px 0 rgba(184, 130, 40, 0.18), 0 1px 0 rgba(255, 252, 245, 0.85);
+  text-shadow: 2px 2px 0 rgba(184, 130, 40, 0.18), 0 1px 0 rgba(255, 252, 245, 0.85);
 }
 .hero-en {
   font-size: 11.5px;
@@ -277,19 +363,19 @@ html, body {
   padding: 2px 6px;
   box-shadow: 0 2px 8px rgba(120, 16, 12, 0.45);
 }
-.map-card img { width: 100%; aspect-ratio: 16 / 7.8; object-fit: cover; display: block; background: #dfd7c6; border-bottom: 1px solid rgba(184, 130, 40, 0.25); }
-.map-card-info { padding: 6px 10px; }
-.map-card-info strong { display: block; font-family: var(--serif); font-size: 14px; color: var(--ink); letter-spacing: 0.05em; }
-.map-card-info span { display: block; font-size: 10.5px; color: var(--ink-muted); margin-top: 1px; font-weight: 400; }
+.map-card img { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; display: block; background: #dfd7c6; border-bottom: 1px solid rgba(184, 130, 40, 0.25); }
+.map-card-info { padding: 5px 7px; text-align: center; }
+.map-card-info strong { display: block; font-family: var(--serif); font-size: 12.5px; color: var(--ink); letter-spacing: 0.04em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.map-card-info span { display: block; font-size: 10px; color: var(--ink-muted); margin-top: 1px; font-weight: 400; }
 
-.mode-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 7px; }
+.mode-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
 .mode-grid.compact .mode-btn {
   text-align: center;
-  padding: 7px 6px;
+  padding: 6px 3px;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 3px;
+  gap: 2px;
 }
 .mode-btn {
   text-align: left;
@@ -308,10 +394,10 @@ html, body {
   box-shadow: 0 6px 16px rgba(164, 28, 22, 0.30), inset 0 0 0 1px rgba(246, 224, 168, 0.28);
 }
 .mode-btn-top { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
-.mode-btn strong { font-family: var(--serif); font-size: 13.5px; letter-spacing: 0.04em; white-space: nowrap; }
+.mode-btn strong { font-family: var(--serif); font-size: 12.5px; letter-spacing: 0.03em; white-space: nowrap; }
 .mode-tag {
-  font-size: 9.5px;
-  padding: 1px 5px;
+  font-size: 9px;
+  padding: 1px 4px;
   border-radius: 3px;
   background: rgba(29, 127, 132, 0.12);
   color: #165e62;
@@ -320,9 +406,10 @@ html, body {
 }
 .mode-btn.active .mode-tag { background: rgba(246, 224, 168, 0.22); color: #fff3d2; }
 
-.diff-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 7px; }
-.diff-grid.compact .diff-btn { text-align: center; padding: 13px 6px; border-left: 1.5px solid rgba(28, 34, 42, 0.22); border-top: 2.5px solid rgba(28, 34, 42, 0.24); }
+.diff-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.diff-grid.compact .diff-btn { text-align: center; padding: 7px 6px; border-left: 1.5px solid rgba(28, 34, 42, 0.22); border-top: 2.5px solid rgba(28, 34, 42, 0.24); }
 .diff-grid.compact .diff-btn.active { border-left: 1.5px solid rgba(212, 164, 68, 0.78); border-top: 2.5px solid var(--gold-bright); }
+.menu-sub-actions.four-col .btn-secondary { padding: 7px 6px; font-size: 11.5px; white-space: nowrap; }
 .diff-btn {
   text-align: left;
   padding: 7px 12px;
@@ -1770,8 +1857,9 @@ body.touch-mode .achievement-toast { top: 64px; left: 50%; bottom: auto; right: 
   line-height: 1.55;
 }
 
-@media (max-width: 820px) {
-  .menu-config-split { grid-template-columns: 1fr; gap: 8px; }
+@media (max-width: 900px) {
+  .loading-with-cover, .menu-with-cover { justify-content: center; padding: 12px; }
+  .menu-layout { width: min(560px, 95vw); min-width: 0; }
   .menu-hero { padding: 14px 16px; max-height: 94vh; overflow-y: auto; }
   .hud-top { top: 8px; flex-wrap: wrap; justify-content: center; max-width: 84vw; }
   .radar-wrap { transform: scale(0.76); transform-origin: top left; }

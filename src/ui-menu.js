@@ -316,18 +316,22 @@ export class MenuUIController {
   refreshMenuCards() {
     const g = this.game;
 
-    // 1. 地图选择卡片（精简仅保留境名，突出山水图览与呼吸感）
+    // 1. 地图选择卡片（精简仅保留短境名，突出左侧紧凑精致与右侧完整插画！）
+    const menuEl = document.getElementById("menu-screen");
+    if (menuEl) menuEl.dataset.map = g.activeMapId;
     const mapWrap = document.getElementById("map-selector");
     if (mapWrap) {
       mapWrap.innerHTML = "";
       for (const m of Object.values(MAPS)) {
+        const shortName = m.name.split(" · ")[0];
         const card = document.createElement("button");
         card.className = `map-card ${g.activeMapId === m.id ? "active" : ""}`;
         card.dataset.mapId = m.id;
+        card.title = `${m.name} — ${m.subtitle}`;
         card.innerHTML = `
           <img src="${m.thumbUrl}" alt="${m.name}" onerror="this.style.opacity='0.15'" />
           <div class="map-card-info">
-            <strong>${m.name}</strong>
+            <strong>${shortName}</strong>
           </div>
         `;
         card.addEventListener("click", async () => {
@@ -336,6 +340,7 @@ export class MenuUIController {
           saveSettings(g.settings);
           mapWrap.querySelectorAll(".map-card").forEach((c) => c.classList.remove("active"));
           card.classList.add("active");
+          if (menuEl) menuEl.dataset.map = m.id;
           await g.loadAndActivateMap(m.id);
         });
         mapWrap.appendChild(card);
@@ -419,7 +424,7 @@ export class MenuUIController {
     if (el) el.textContent = best.toLocaleString();
     const achBtn = document.getElementById("btn-open-achievements");
     if (achBtn && g.achievements) {
-      achBtn.textContent = `成就与涂装 (${g.achievements.getUnlockedCount()}/${ACHIEVEMENT_DEFS.length})`;
+      achBtn.textContent = `成就涂装 (${g.achievements.getUnlockedCount()}/${ACHIEVEMENT_DEFS.length})`;
     }
   }
 
@@ -521,6 +526,13 @@ export class MenuUIController {
     document.getElementById("btn-mp-leave")?.addEventListener("click", () => g.mp?.leaveRoom());
     document.getElementById("btn-continue").addEventListener("click", () => g.continueSavedMatch());
     document.getElementById("btn-discard-save")?.addEventListener("click", () => g.discardSavedRun());
+    document.getElementById("btn-toggle-menu-cover")?.addEventListener("click", (e) => {
+      const menu = document.getElementById("menu-screen");
+      if (!menu) return;
+      const show3d = menu.classList.toggle("preview-3d");
+      e.target.textContent = show3d ? "返回卷首插画" : "实景窥境";
+      if (show3d) g.loop?.requestBackgroundRender?.(true);
+    });
     document.getElementById("btn-armory").addEventListener("click", () => this.openArmory());
     document.getElementById("btn-close-armory").addEventListener("click", () => this.setMode("menu"));
     document.getElementById("btn-open-settings").addEventListener("click", () => this.openSettings("menu"));
