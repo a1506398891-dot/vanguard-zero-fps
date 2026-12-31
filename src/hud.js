@@ -14,9 +14,19 @@ export class HUDManager {
       shieldText: document.getElementById("shield-text"),
       dashBar: document.getElementById("dash-fill"),
       dashText: document.getElementById("dash-text"),
+      artBar: document.getElementById("art-fill"),
+      artText: document.getElementById("art-text"),
+      artWrap: document.getElementById("art-pill-wrap"),
       qiBar: document.getElementById("qi-fill"),
       qiText: document.getElementById("qi-text"),
       qiWrap: document.getElementById("qi-pill-wrap"),
+      stylePanel: document.getElementById("style-rank-panel"),
+      styleSeal: document.getElementById("style-seal"),
+      styleId: document.getElementById("style-rank-id"),
+      styleName: document.getElementById("style-rank-name"),
+      stylePerk: document.getElementById("style-rank-perk"),
+      styleFill: document.getElementById("style-bar-fill"),
+      styleTags: document.getElementById("style-tags"),
       ammoCur: document.getElementById("ammo-cur"),
       ammoRes: document.getElementById("ammo-res"),
       weaponName: document.getElementById("weapon-name"),
@@ -326,7 +336,7 @@ export class HUDManager {
       }
     }
 
-    // 墨影瞬步（E 冷却）与墨韵绝技（Q 泼墨江山气槽）实时显示
+    // 墨影瞬步（E 冷却）、兵锋秘式（F 专属绝招冷却）与墨韵绝技（Q 泼墨江山气槽）实时显示
     if (this.el.dashBar && this.el.dashText) {
       const cd = player.dashCooldown || 0;
       const maxCd = player.dashMaxCooldown || 2.8;
@@ -334,12 +344,65 @@ export class HUDManager {
       this.el.dashBar.style.width = `${readyPct}%`;
       this.el.dashText.textContent = cd <= 0.01 ? "E 瞬步就绪" : `瞬步 ${cd.toFixed(1)}s`;
     }
+    if (this.el.artBar && this.el.artText) {
+      const art = weapons.getArtSpec?.(weapons.currentId);
+      const acd = weapons.artCooldown || 0;
+      const amax = weapons.artMaxCooldown || art?.cooldown || 5.5;
+      const aPct = acd <= 0.01 ? 100 : Math.round((1 - acd / amax) * 100);
+      this.el.artBar.style.width = `${aPct}%`;
+      const aReady = acd <= 0.01;
+      this.el.artText.textContent = aReady ? `F ${art?.name || "兵锋秘式"}` : `秘式 ${acd.toFixed(1)}s`;
+      this.el.artWrap?.classList.toggle("ready", aReady);
+    }
     if (this.el.qiBar && this.el.qiText) {
       const pct = Math.min(100, Math.round(((player.qi || 0) / (player.maxQi || 100)) * 100));
       this.el.qiBar.style.width = `${pct}%`;
       const ready = pct >= 100;
       this.el.qiText.textContent = ready ? "Q 泼墨江山!" : `墨韵 ${pct}%`;
       this.el.qiWrap?.classList.toggle("ready", ready);
+    }
+
+    // 第 15 轮 · 水墨画境评阶（脏检查仅在数值或招式标签变化时更新 DOM，零帧耗！）
+    if (this.el.stylePanel) {
+      const sr = extra?.styleRank || null;
+      const showSr = Boolean(sr && sr.active);
+      if (showSr !== this._lastStyleShow) {
+        this._lastStyleShow = showSr;
+        this.el.stylePanel.classList.toggle("hidden", !showSr);
+      }
+      if (showSr) {
+        if (sr.rankId !== this._lastStyleId) {
+          this._lastStyleId = sr.rankId;
+          this.el.stylePanel.style.setProperty("--style-c", sr.color);
+          this.el.stylePanel.style.setProperty("--style-glow", sr.glow);
+          this.el.stylePanel.classList.toggle("rank-s", sr.rankId === "S");
+          if (this.el.styleSeal) this.el.styleSeal.textContent = sr.stamp;
+          if (this.el.styleId) this.el.styleId.textContent = sr.rankId;
+          if (this.el.styleName) this.el.styleName.textContent = sr.rankName;
+          if (this.el.stylePerk) this.el.stylePerk.textContent = sr.perk;
+        }
+        const pct = Math.round(sr.progress * 100);
+        if (pct !== this._lastStylePct) {
+          this._lastStylePct = pct;
+          if (this.el.styleFill) this.el.styleFill.style.width = `${pct}%`;
+        }
+        if (this.el.styleSeal) {
+          const sc = Number((1.0 + Math.min(0.24, (sr.pulse || 0) * 0.18)).toFixed(2));
+          if (sc !== this._lastStyleScale) {
+            this._lastStyleScale = sc;
+            this.el.styleSeal.style.transform = `scale(${sc})`;
+          }
+        }
+        if (this.el.styleTags) {
+          const tKey = sr.recentTags.map((t) => t.text).join("|");
+          if (tKey !== this._lastStyleTagsKey) {
+            this._lastStyleTagsKey = tKey;
+            this.el.styleTags.innerHTML = sr.recentTags
+              .map((t) => `<span class="style-tag-item" style="color:${t.color}">${t.text}</span>`)
+              .join("");
+          }
+        }
+      }
     }
     const cfg = weapons.config;
     const st = weapons.state;

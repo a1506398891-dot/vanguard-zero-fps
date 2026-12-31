@@ -3,7 +3,7 @@ import { WEAPON_SKINS } from "./config.js";
 const STORAGE_ACHIEVEMENTS = "vz_achievements_v1";
 
 /**
- * 38 项国风战功成就全录（累计达 3 / 8 / 15 项分别解锁青花瓷、错金银、朱漆描金武器皮肤）
+ * 40 项国风战功成就全录（累计达 3 / 8 / 15 / 20 项分别解锁青花瓷、错金银、朱漆描金、墨神泼金青绿武器皮肤）
  */
 export const ACHIEVEMENT_DEFS = [
   // 一、斩敌建功（5 项）
@@ -55,6 +55,8 @@ export const ACHIEVEMENT_DEFS = [
   { id: "xuanwu_slayer", name: "镇海伏玄武", desc: "斩落三阶段玄武镇海巨像", icon: "玄", check: (s) => (s.xuanwuKills || 0) >= 1 },
   { id: "jar_kill", name: "借火破阵", desc: "引爆庭院朱砂火药坛炸毁敌军机关", icon: "火", check: (s) => (s.jarKills || 0) >= 1 },
   { id: "blessing_3", name: "四象加身", desc: "累计在波间工坊恭请 3 次四象丹青灵符", icon: "符", check: (s) => (s.blessingsPicked || 0) >= 3 },
+  { id: "weapon_art_5", name: "兵锋宗师", desc: "累计施展 5 次 F 键「兵锋秘式」兵器绝招", icon: "秘", check: (s) => (s.weaponArts || 0) >= 5 },
+  { id: "style_s", name: "画境墨神", desc: "在实战连斩中登临最高评阶「S · 墨神」", icon: "神", check: (s) => (s.sRanks || 0) >= 1 },
 ];
 
 function defaultProfile() {
@@ -77,6 +79,8 @@ function defaultProfile() {
       deflects: 0,
       crossbowPierces: 0,
       dashes: 0,
+      weaponArts: 0,
+      sRanks: 0,
       ultimates: 0,
       maxUltKills: 0,
       mapsVisited: [],
@@ -259,6 +263,18 @@ export class AchievementSystem {
 
   recordBlessingPick() {
     this.profile.stats.blessingsPicked = (this.profile.stats.blessingsPicked || 0) + 1;
+    this._save();
+    this._evaluate();
+  }
+
+  recordWeaponArt() {
+    this.profile.stats.weaponArts = (this.profile.stats.weaponArts || 0) + 1;
+    this._save();
+    this._evaluate();
+  }
+
+  recordSRank() {
+    this.profile.stats.sRanks = (this.profile.stats.sRanks || 0) + 1;
     this._save();
     this._evaluate();
   }

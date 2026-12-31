@@ -3,6 +3,46 @@ import { applySkinToWeaponObject } from "./weapon-skins.js";
 
 export const WEAPON_ORDER = ["rifle", "railgun", "shotgun", "rocket", "modao", "crossbow"];
 
+/** F 键 · 六兵器专属「兵锋秘式」配置（短冷却独立主动绝技，无需消耗弹药且大幅抬升画境评阶！） */
+export const WEAPON_ARTS = {
+  rifle: {
+    id: "rifle",
+    name: "墨针三连突",
+    cooldown: 5.5,
+    desc: "瞬发 3 枚零扩散穿甲金墨连珠",
+  },
+  railgun: {
+    id: "railgun",
+    name: "观星贯日炮",
+    cooldown: 7.5,
+    desc: "全穿透宽幅青金星束 + 强力击退",
+  },
+  shotgun: {
+    id: "shotgun",
+    name: "碎玉震雷轰",
+    cooldown: 6.5,
+    desc: "12 丸宽扇翡翠震雷轰击 + 强硬直击飞",
+  },
+  rocket: {
+    id: "rocket",
+    name: "火龙三莲散",
+    cooldown: 8.0,
+    desc: "三连扇形莲苞火龙弹齐射覆盖阵地",
+  },
+  modao: {
+    id: "modao",
+    name: "孤鸿斩月波",
+    cooldown: 5.0,
+    desc: "斩出 20m 飞驰弯月剑气波穿透敌阵并弹反飞弹",
+  },
+  crossbow: {
+    id: "crossbow",
+    name: "墨鹤五矢扇",
+    cooldown: 6.0,
+    desc: "瞬发 5 支扇形穿云羽箭齐射穿透",
+  },
+};
+
 export const WEAPON_CONFIGS = {
   rifle: {
     id: "rifle",
@@ -215,12 +255,15 @@ export class WeaponManager {
     this.damageMult = 1.0;
     this.magMult = 1.0;
     this.reloadSpeedMult = 1.0;
+    this.styleReloadMult = 1.0;
     this.blessings = {};
 
     this.currentId = "rifle";
     this.activeSkin = "default";
     this.modeOverrides = null;
     this.fireCooldown = 0;
+    this.artCooldown = 0;
+    this.artMaxCooldown = WEAPON_ARTS.rifle.cooldown;
     this.reloading = false;
     this.reloadProgress = 0;
     this.adsBlend = 0;
@@ -480,6 +523,9 @@ export class WeaponManager {
     this.reloading = false;
     this.reloadProgress = 0;
     this.fireCooldown = 0;
+    this.artCooldown = 0;
+    this.artMaxCooldown = WEAPON_ARTS.rifle.cooldown;
+    this.styleReloadMult = 1.0;
     this.adsBlend = 0;
     this.pumpTimer = 0;
     this.slashTimer = 0;
@@ -551,12 +597,54 @@ export class WeaponManager {
       .addScaledVector(fwd, 0.88);
   }
 
+  getArtSpec(id = this.currentId) {
+    return WEAPON_ARTS[id] || WEAPON_ARTS.rifle;
+  }
+
+  /** 触发 F 键「兵锋秘式」：校验冷却、播放六兵专属秘式音效与视图冲击动效，返回释放参数 */
+  triggerWeaponArt(player, renderPipeline) {
+    if (!player?.alive || this.artCooldown > 0) return { ok: false };
+    const cfg = this.config;
+    const art = this.getArtSpec(this.currentId);
+    this.artMaxCooldown = art.cooldown;
+    this.artCooldown = art.cooldown;
+    this.reloading = false;
+    this.reloadProgress = 0;
+    this.fireCooldown = Math.max(this.fireCooldown, 0.24);
+
+    if (cfg.isMelee) {
+      this.slashTimer = 0.34;
+      this.slashDur = 0.34;
+      this.slashCombo = 2;
+      this.deflectWindow = 0.42;
+    } else {
+      this.muzzleTimer = 0.075;
+      this.muzzleGroup.visible = true;
+      this.muzzleGroup.rotation.z = Math.random() * Math.PI * 2;
+      this.muzzleLight.color.setHex(0xf0b840);
+      this.muzzleLight.intensity = 6.2;
+      if (cfg.type === "shotgun") this.pumpTimer = 0.36;
+    }
+
+    this.kickZ = Math.min(0.24, this.kickZ + cfg.recoilKickZ * 1.45);
+    this.kickPitch = Math.min(0.26, this.kickPitch + cfg.recoilPitch * 1.35);
+    player.addRecoil(cfg.recoilPitch * 0.9, (Math.random() - 0.5) * cfg.recoilYaw * 0.6);
+    player.addShake(0.08, 0.16);
+    renderPipeline?.triggerChromaticPunch?.(0.008);
+    this.sound.playWeaponArt(this.currentId);
+
+    const modaoBonus = cfg.isMelee ? 1.0 + (this.blessings?.baihu_modao || 0) * 0.35 : 1.0;
+    const scaledDamage = Math.round(cfg.damage * this.damageMult * modaoBonus);
+    return { ok: true, weaponId: this.currentId, cfg, art, scaledDamage };
+  }
+
   update(dt, player, renderPipeline, onFireCallback) {
     const cfg = this.config;
     const st = this.state;
     const modelInfo = this.models[this.currentId];
 
     this.fireCooldown = Math.max(0, this.fireCooldown - dt);
+    this.artCooldown = Math.max(0, this.artCooldown - dt);
     this.switchAnim = Math.max(0, this.switchAnim - dt * 4.2);
     this.slashTimer = Math.max(0, this.slashTimer - dt);
     this.deflectWindow = Math.max(0, this.deflectWindow - dt);
@@ -571,9 +659,9 @@ export class WeaponManager {
     const targetFov = THREE.MathUtils.lerp(cfg.hipFov + sprintFov, cfg.adsFov + breathZoom, this.adsBlend);
     renderPipeline.setFov(THREE.MathUtils.lerp(renderPipeline.camera.fov, targetFov, Math.min(1, dt * 14)));
 
-    // 换弹进度 + 独立 Magazine 节点动画 (步枪/霰弹下拔插，火箭筒前推装弹，诸葛连弩顶部上抽落矢匣!)
+    // 换弹进度 + 独立 Magazine 节点动画 (受波间工坊速装与画境 A/S 评阶双重加速！)
     if (this.reloading) {
-      const reloadDur = cfg.reloadTime / this.reloadSpeedMult;
+      const reloadDur = cfg.reloadTime / (this.reloadSpeedMult * (this.styleReloadMult || 1.0));
       this.reloadProgress += dt / reloadDur;
       if (modelInfo && modelInfo.magNode) {
         const p = this.reloadProgress;

@@ -754,7 +754,8 @@ export class EnemyManager {
       center.y += enemy.spec.isFlying ? 0 : enemy.spec.height * 0.55;
       const expCol = enemy.spec.isCrawler ? 0x269952 : enemy.spec.isBoss ? 0xb81a2c : 0xd43620;
       this.particles.spawnExplosion(center, enemy.spec.explosionScale, expCol);
-      this.sound.playExplosion(Boolean(enemy.spec.isBoss || enemy.spec.isCrawler));
+      const pan = this.sound.computePan(center, this._lastListenerPos, this._lastListenerYaw);
+      this.sound.playExplosion(Boolean(enemy.spec.isBoss || enemy.spec.isCrawler), pan);
       this.sound.playKillConfirm();
 
       // 自爆虫被击杀(尤其弱点击爆)触发剧烈连锁酸液爆炸，炸伤周围其他敌军!
@@ -938,7 +939,7 @@ export class EnemyManager {
           targetCenser,
         });
       }
-      this.sound.playEnemyShot(dist);
+      this.sound.playEnemyShot(dist, this.sound.computePan(origin, this._lastListenerPos, this._lastListenerYaw));
       return;
     }
 
@@ -962,7 +963,7 @@ export class EnemyManager {
         targetCenser,
       });
     }
-    this.sound.playEnemyShot(dist);
+    this.sound.playEnemyShot(dist, this.sound.computePan(origin, this._lastListenerPos, this._lastListenerYaw));
   }
 
   /** 首领三阶段状态机推进：兼容饕餮（召鸢+震地波）与玄武（召赤蛊蛛+寒渊冰雾迟缓波） */
@@ -1052,7 +1053,7 @@ export class EnemyManager {
         if (e.bossSlamCharge <= 0) {
           e.bossSlamWarnSent = false;
           e.bossSlamCooldown = isXw ? 4.8 : 5.2;
-          this.sound.playBossSlam();
+          this.sound.playBossSlam(this.sound.computePan(pos, player.pos, player.yaw));
           this.particles.spawnBossShockwave(pos, isXw ? 14.2 : 13.5);
           player.addShake(0.20, 0.36);
 
@@ -1078,6 +1079,8 @@ export class EnemyManager {
     const { onPlayerHit, onPickup, onWaveBanner, onWaveClear } = callbacks;
     const playerPos = player.pos;
     const playerEye = player.getEyePosition();
+    this._lastListenerPos = playerPos;
+    this._lastListenerYaw = player.yaw;
     const modeType = this.modeRules?.type || "endless";
     const censerPos = this.modeRules?.censerPos || null;
     const onCenserHit = this.modeRules?.onCenserHit || null;
@@ -1350,7 +1353,7 @@ export class EnemyManager {
           e.crawlerFuse += dt;
           e.crawlerBeepTimer -= dt;
           if (e.crawlerBeepTimer <= 0) {
-            this.sound.playCrawlerBeep(Math.min(1, e.crawlerFuse / 0.72));
+            this.sound.playCrawlerBeep(Math.min(1, e.crawlerFuse / 0.72), this.sound.computePan(e.group.position, playerPos, player.yaw));
             callbacks.onAudioCue?.("crawler_fuse", "危急：青铜赤蛊蛛鼎贴身引爆！", e.group.position, true);
             e.crawlerBeepTimer = Math.max(0.08, 0.26 - e.crawlerFuse * 0.24);
           }
@@ -1359,7 +1362,7 @@ export class EnemyManager {
             e.alive = false;
             const blastPos = e.group.position.clone().add(new THREE.Vector3(0, 0.6, 0));
             this.particles.spawnExplosion(blastPos, 1.85, 0x269952);
-            this.sound.playExplosion(true);
+            this.sound.playExplosion(true, this.sound.computePan(blastPos, playerPos, player.yaw));
             this.scene.remove(e.group);
             if (attackingCenser && onCenserHit) {
               onCenserHit(Math.round(e.spec.damage * 1.45));
@@ -1393,7 +1396,7 @@ export class EnemyManager {
             if (e.sniperCharge >= e.spec.chargeTime) {
               // 发射高能红色狙击光束!
               this.particles.spawnRailgunBeam(origin, targetPt, 0xd42c22, 0x161b22);
-              this.sound.playSniperShot(pDist);
+              this.sound.playSniperShot(pDist, this.sound.computePan(origin, playerPos, player.yaw));
               if (onPlayerHit) {
                 onPlayerHit(Math.round(e.spec.damage * this.difficulty.enemyDmgMult), origin);
               }

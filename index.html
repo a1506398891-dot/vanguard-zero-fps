@@ -77,7 +77,7 @@
           </div>
           <div class="best-strip">
             <span>最高战绩：<strong id="best-score-val" class="accent">0</strong></span>
-            <span class="muted">左键击发/挥砍 · 右键开镜/陌刀格挡 · E 墨影瞬步 · Q 泼墨绝技 · 1~6 切六兵</span>
+            <span class="muted">左键击发/挥砍 · 右键开镜/陌刀格挡 · E 瞬步 · F 兵锋秘式 · Q 泼墨绝技 · 1~6 切六兵</span>
           </div>
         </div>
       </div>
@@ -495,6 +495,18 @@
     <div id="mp-respawn-banner" class="mp-respawn-banner hidden">已落败 · 2.8s 后重入演武场...</div>
 
     <div id="killfeed" class="killfeed"></div>
+    <!-- 水墨画境评阶（写意 → 泼墨 → 丹青 → 惊鸿 → 墨神） -->
+    <div id="style-rank-panel" class="style-rank-panel hidden">
+      <div class="style-rank-head">
+        <div id="style-seal" class="style-seal">写</div>
+        <div class="style-rank-meta">
+          <div class="style-rank-title"><strong id="style-rank-id">D</strong> · <span id="style-rank-name">写意</span></div>
+          <div id="style-rank-perk" class="style-rank-perk">初落淡墨</div>
+        </div>
+      </div>
+      <div class="style-bar-track"><div id="style-bar-fill" class="style-bar-fill"></div></div>
+      <div id="style-tags" class="style-tags"></div>
+    </div>
     <div id="wave-banner" class="wave-banner hidden"></div>
     <div id="damage-popups" class="damage-popups"></div>
     <!-- 书法击杀飞字池（斩 / 破 / 绝）与连斩朱砂篆印 -->
@@ -582,6 +594,10 @@
         <div class="skill-pill">
           <div class="skill-pill-head"><span id="dash-text">E 瞬步就绪</span></div>
           <div class="bar-track thin"><div id="dash-fill" class="bar-fill dash"></div></div>
+        </div>
+        <div id="art-pill-wrap" class="skill-pill art">
+          <div class="skill-pill-head"><span id="art-text">F 墨针三连突</span></div>
+          <div class="bar-track thin"><div id="art-fill" class="bar-fill art"></div></div>
         </div>
         <div id="qi-pill-wrap" class="skill-pill qi">
           <div class="skill-pill-head"><span id="qi-text">墨韵 0%</span></div>

@@ -28,6 +28,7 @@ import { GameModeController } from "./modes.js";
 import { AchievementSystem } from "./achievements.js";
 import { CourtyardHazardSystem } from "./hazards.js";
 import { MultiplayerController } from "./multiplayer.js";
+import { StyleRankSystem } from "./style-rank.js";
 
 /**
  * 墨影先锋 VANGUARD ZERO — 主引擎装配与资产调度入口
@@ -95,6 +96,7 @@ class VanguardZeroGame {
     this.mp = new MultiplayerController(this);
     this.modes = new GameModeController(this);
     this.achievements = new AchievementSystem(this);
+    this.styleRank = new StyleRankSystem(this);
     this.tutorial = new TutorialController(this);
     this.shop = new ShopController(this);
     this.ui = new MenuUIController(this);
@@ -479,6 +481,7 @@ class VanguardZeroGame {
     };
     this.upgrades = { damage: 0, mag: 0, reload: 0, armor: 0, mobility: 0, resupply: 0 };
     this.blessings = {};
+    this.styleRank.reset();
     this.loop.resetMatchTimers();
 
     this.enemies.setDifficulty(DIFFICULTIES[this.activeDifficultyId] || DIFFICULTIES.elite);
@@ -513,6 +516,7 @@ class VanguardZeroGame {
     this.stats = { ...this.stats, ...(saved.stats || {}) };
     this.upgrades = { ...this.upgrades, ...(saved.upgrades || {}) };
     this.blessings = { ...(saved.blessings || {}) };
+    this.styleRank.reset();
     this.loop.resetMatchTimers();
 
     this.enemies.setDifficulty(DIFFICULTIES[this.activeDifficultyId] || DIFFICULTIES.elite);

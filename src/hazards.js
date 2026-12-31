@@ -236,7 +236,7 @@ export class CourtyardHazardSystem {
     g.particles.spawnExplosion(blastCenter, 2.5, 0xd93220);
     g.particles.spawnInkDecal(jar.pos.clone(), new THREE.Vector3(0, 1, 0), 2.3, 6.5, 0x10141c);
     g.particles.spawnInkMist(blastCenter.clone().add(new THREE.Vector3(0, 0.6, 0)), 1.75, 1.4, 0x3b1a14, 0.62);
-    g.sound.playExplosion(true);
+    g.sound.playExplosion(true, g.sound.computePan(blastCenter, g.player.pos, g.player.yaw));
     g.player.addShake(0.15, 0.28);
 
     const jarCfg = { id: "jar", type: "hazard", critMultiplier: 1.5, staggerPower: 1.8 };

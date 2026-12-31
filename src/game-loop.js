@@ -61,6 +61,11 @@ export class GameLoop {
       const targetBgm = activeBoss ? "boss" : g.enemies.enemies.length > 0 || g.enemies.waveActive ? "combat" : "explore";
       g.sound.setMusicState(targetBgm, false);
 
+      g.styleRank?.update(realDt);
+      const styleBuffs = g.styleRank?.getBuffs?.() || null;
+      if (g.player) g.player.styleMoveMult = styleBuffs?.moveMult || 1.0;
+      if (g.weapons) g.weapons.styleReloadMult = styleBuffs?.reloadMult || 1.0;
+
       g.player.update(realDt * (0.55 + 0.45 * this.slowMoScale), this.lastScopeBlend);
       const scopeBlend = g.weapons.update(realDt, g.player, g.pipeline, (cfg, spread, dmg) =>
         g.combat.handlePlayerShot(cfg, spread, dmg)
@@ -116,6 +121,7 @@ export class GameLoop {
         jarPositions: g.hazards?.getActivePositions() || [],
         remotePlayers: g.mp?.isActive() ? g.mp.avatars.getRadarEntries() : [],
         blessings: g.blessings || {},
+        styleRank: styleBuffs,
       });
 
       const hpRatio = g.player.health / Math.max(1, g.player.maxHealth);

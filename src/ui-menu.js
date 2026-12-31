@@ -758,6 +758,8 @@ export class MenuUIController {
         g.tutorial.onWeaponSwitched();
       } else if (e.code === km.dash) {
         g.combat.triggerInkDash();
+      } else if (e.code === (km.weaponArt || "KeyF")) {
+        g.combat.triggerWeaponArt();
       } else if (e.code === km.ult) {
         g.combat.triggerInkUltimate();
       } else if (e.code === "KeyH" && g.modes?.modeId === "practice") {

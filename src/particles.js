@@ -26,6 +26,7 @@ export class ParticleSystem {
     this.rockets = [];
     this.slashes = [];
     this.arrows = [];
+    this.bladeWaves = [];
 
     // 共享几何体 (精致小碎石/铁片，绝不出现巨大棱角块贴脸挡视野!)
     this.geoUnitBeam = new THREE.CylinderGeometry(1, 0.65, 1, 6, 1, true);
@@ -393,6 +394,7 @@ export class ParticleSystem {
     this.rockets = [];
     this.slashes = [];
     this.arrows = [];
+    this.bladeWaves = [];
     this.flyingLimbs = [];
   }
 
@@ -602,6 +604,44 @@ export class ParticleSystem {
         spin: comboStep === 1 ? -5.2 : 5.2,
       });
     }
+  }
+
+  /** 断墨陌刀 F 键秘式「孤鸿斩月波」：向前飞驰 20m 的巨型弯月青金剑气波（穿透敌阵并顺带弹反沿途敌弹！） */
+  spawnBladeWave(origin, dir, speed = 34, maxDist = 20, damage = 195, onStep = null) {
+    const outer = this._acquire(this.slashPool);
+    const inner = this._acquire(this.slashPool);
+    if (!outer) return;
+    const udir = dir.clone().normalize();
+    const pos = origin.clone().addScaledVector(udir, 1.35);
+
+    outer.material.color.setHex(0x121822);
+    outer.material.opacity = 0.92;
+    outer.position.copy(pos);
+    outer.lookAt(pos.clone().add(new THREE.Vector3(0, 1, 0)));
+    outer.scale.setScalar(1.48);
+
+    if (inner) {
+      inner.material.color.setHex(0x20b2a8);
+      inner.material.opacity = 0.95;
+      inner.position.copy(pos);
+      inner.lookAt(pos.clone().add(new THREE.Vector3(0, 1, 0)));
+      inner.scale.setScalar(1.24);
+    }
+
+    this.bladeWaves.push({
+      mesh: outer,
+      innerMesh: inner || null,
+      vel: udir.clone().multiplyScalar(speed),
+      dir: udir,
+      traveled: 0,
+      maxDist,
+      damage,
+      hitIds: new Set(),
+      trailTimer: 0,
+      life: maxDist / Math.max(1, speed) + 0.08,
+      onStep,
+    });
+    this.spawnFlashLight(pos, 0x20b2a8, 16, 0.20);
   }
 
   /** 穿云诸葛连弩重力抛物线穿透羽箭 */
@@ -892,6 +932,40 @@ export class ParticleSystem {
         sl.mesh.scale.addScalar(dt * 3.8);
         sl.mesh.rotateZ(sl.spin * dt * 0.35);
         sl.mesh.material.opacity = t * sl.startOp;
+      }
+    }
+
+    // 断墨陌刀 F 键秘式「孤鸿斩月波」高速推进（逐帧回调穿透杀敌 + 自动弹反敌方飞弹！）
+    for (let i = this.bladeWaves.length - 1; i >= 0; i--) {
+      const bw = this.bladeWaves[i];
+      bw.life -= dt;
+      const prevPos = bw.mesh.position.clone();
+      const stepVec = bw.vel.clone().multiplyScalar(dt);
+      bw.mesh.position.add(stepVec);
+      bw.traveled += stepVec.length();
+      bw.mesh.rotateZ(dt * 3.2);
+      const fade = Math.max(0.15, Math.min(1, 1.0 - bw.traveled / bw.maxDist));
+      bw.mesh.material.opacity = 0.92 * fade;
+      if (bw.innerMesh) {
+        bw.innerMesh.position.copy(bw.mesh.position);
+        bw.innerMesh.rotation.copy(bw.mesh.rotation);
+        bw.innerMesh.material.opacity = 0.95 * fade;
+      }
+
+      bw.trailTimer -= dt;
+      if (bw.trailTimer <= 0) {
+        bw.trailTimer = 0.028;
+        this.spawnInkMist(bw.mesh.position.clone(), 0.62, 0.42, 0x1a5a64, 0.42);
+      }
+
+      let stop = bw.life <= 0 || bw.traveled >= bw.maxDist;
+      if (!stop && bw.onStep) {
+        stop = Boolean(bw.onStep(prevPos, bw.mesh.position, bw));
+      }
+      if (stop) {
+        bw.mesh.visible = false;
+        if (bw.innerMesh) bw.innerMesh.visible = false;
+        this.bladeWaves.splice(i, 1);
       }
     }
 

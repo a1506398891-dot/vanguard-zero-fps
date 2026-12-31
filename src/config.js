@@ -138,6 +138,13 @@ export const WEAPON_SKINS = {
     desc: "解锁 15 项成就：宫廷朱砂大漆覆身，描金游龙配翡翠点睛",
     swatch: ["#b81d18", "#ecc054", "#289c68"],
   },
+  ink_god: {
+    id: "ink_god",
+    name: "墨神 · 泼金青绿",
+    reqCount: 20,
+    desc: "解锁 20 项成就：千里江山青绿泼墨与泥金笔锋御器典藏",
+    swatch: ["#111720", "#1f9c88", "#f0c850"],
+  },
 };
 
 export const DIFFICULTIES = {
@@ -333,6 +340,7 @@ export const DEFAULT_SETTINGS = {
     jump: "Space",
     sprint: "ShiftLeft",
     dash: "KeyE",
+    weaponArt: "KeyF",
     ult: "KeyQ",
     reload: "KeyR",
     weapon1: "Digit1",
@@ -354,6 +362,7 @@ export const KEY_LABELS = {
   jump: "腾跃",
   sprint: "疾行冲刺",
   dash: "墨影瞬步（无敌闪避）",
+  weaponArt: "兵锋秘式（六兵专属绝招）",
   ult: "泼墨江山（满气绝技）",
   reload: "更换弹匣",
   weapon1: "兵器 1 · 墨锋青瓷连铳",

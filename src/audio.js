@@ -160,6 +160,32 @@ export class SoundEngine {
     return buf;
   }
 
+  /** 根据声源三维坐标与监听者位置/偏航角计算立体声声像 (-0.88 左 ~ +0.88 右) */
+  computePan(sourcePos, playerPos, playerYaw = 0) {
+    if (!sourcePos || !playerPos) return 0;
+    const dx = sourcePos.x - playerPos.x;
+    const dz = sourcePos.z - playerPos.z;
+    const lenSq = dx * dx + dz * dz;
+    if (lenSq < 0.25) return 0;
+    const inv = 1 / Math.sqrt(lenSq);
+    const rx = Math.cos(playerYaw);
+    const rz = -Math.sin(playerYaw);
+    const dot = (dx * rx + dz * rz) * inv;
+    return Math.max(-0.88, Math.min(0.88, dot * 0.88));
+  }
+
+  /** 为远端战场音效挂载轻量 StereoPannerNode（居中声源零开销直连母线） */
+  _routeWithPan(pan = 0, bus = null) {
+    const target = bus || this.sfxDry || this.master;
+    if (!this.ctx || Math.abs(pan) < 0.03 || typeof this.ctx.createStereoPanner !== "function") {
+      return target;
+    }
+    const panner = this.ctx.createStereoPanner();
+    panner.pan.value = Math.max(-1, Math.min(1, pan));
+    panner.connect(target);
+    return panner;
+  }
+
   /** 物理模态谐振发声器（用于玉竹中空敲击、官窑青瓷脆响、青铜星仪钟鸣与陌刀百炼钢音） */
   _modalRing(freqs, amps, decays, t0, wetSend = 0.15, bus = null) {
     if (!this.ctx) return;
@@ -907,29 +933,42 @@ export class SoundEngine {
     });
   }
 
-  playExplosion(heavy = false) {
+  playExplosion(heavy = false, pan = 0) {
     if (!this.ctx) return;
     const now = this.ctx.currentTime;
     const dur = heavy ? 1.0 : 0.58;
+    const out = this._routeWithPan(pan, this.sfxHeavy || this.master);
     const osc = this.ctx.createOscillator();
     const g = this.ctx.createGain();
     osc.type = "sine";
     osc.frequency.setValueAtTime(heavy ? 115 : 145, now);
     osc.frequency.exponentialRampToValueAtTime(20, now + dur);
-    g.gain.setValueAtTime(heavy ? 0.78 : 0.48, now);
+    g.gain.setValueAtTime(heavy ? 0.72 : 0.45, now);
     g.gain.exponentialRampToValueAtTime(0.001, now + dur);
     osc.connect(g);
-    g.connect(this.master);
+    g.connect(out);
     osc.start(now);
     osc.stop(now + dur + 0.04);
 
-    this._noise(dur, "lowpass", heavy ? 520 : 880, 0.8, heavy ? 0.70 : 0.46, 0.001);
+    this._sweepNoise({
+      t0: now,
+      dur,
+      fStart: heavy ? 780 : 1120,
+      fEnd: heavy ? 140 : 220,
+      q: 0.75,
+      type: "lowpass",
+      gainPeak: heavy ? 0.62 : 0.42,
+      usePink: true,
+      bus: out,
+      wetSend: heavy ? 0.36 : 0.22,
+    });
   }
 
-  playEnemyShot(distance = 15) {
+  playEnemyShot(distance = 15, pan = 0) {
     if (!this.ctx) return;
     const atten = Math.max(0.06, Math.min(0.45, 5.5 / (distance + 4.0)));
     const now = this.ctx.currentTime;
+    const out = this._routeWithPan(pan, this.master);
     const o = this.ctx.createOscillator();
     const g = this.ctx.createGain();
     o.type = "sawtooth";
@@ -938,16 +977,17 @@ export class SoundEngine {
     g.gain.setValueAtTime(atten, now);
     g.gain.exponentialRampToValueAtTime(0.001, now + 0.13);
     o.connect(g);
-    g.connect(this.master);
+    g.connect(out);
     o.start(now);
     o.stop(now + 0.14);
   }
 
-  /** 狙击机甲蓄力狙击爆裂音 */
-  playSniperShot(distance = 22) {
+  /** 狙击机甲蓄力狙击爆裂音（支持左右立体声空间定位） */
+  playSniperShot(distance = 22, pan = 0) {
     if (!this.ctx) return;
     const atten = Math.max(0.12, Math.min(0.52, 8.0 / (distance + 6.0)));
     const now = this.ctx.currentTime;
+    const out = this._routeWithPan(pan, this.master);
     const o = this.ctx.createOscillator();
     const g = this.ctx.createGain();
     o.type = "sawtooth";
@@ -956,16 +996,27 @@ export class SoundEngine {
     g.gain.setValueAtTime(atten, now);
     g.gain.exponentialRampToValueAtTime(0.001, now + 0.26);
     o.connect(g);
-    g.connect(this.master);
+    g.connect(out);
     o.start(now);
     o.stop(now + 0.28);
-    this._noise(0.18, "highpass", 1800, 0.9, atten * 0.8, 0.001);
+    this._sweepNoise({
+      t0: now,
+      dur: 0.18,
+      fStart: 3200,
+      fEnd: 1100,
+      q: 0.9,
+      type: "highpass",
+      gainPeak: atten * 0.72,
+      bus: out,
+      wetSend: 0.18,
+    });
   }
 
-  /** 自爆虫贴脸高频报警嘀嗒声 */
-  playCrawlerBeep(urgency = 0.5) {
+  /** 自爆虫贴脸高频报警嘀嗒声（支持左右立体声空间定位） */
+  playCrawlerBeep(urgency = 0.5, pan = 0) {
     if (!this.ctx) return;
     const now = this.ctx.currentTime;
+    const out = this._routeWithPan(pan, this.master);
     const o = this.ctx.createOscillator();
     const g = this.ctx.createGain();
     o.type = "square";
@@ -973,7 +1024,7 @@ export class SoundEngine {
     g.gain.setValueAtTime(0.16, now);
     g.gain.exponentialRampToValueAtTime(0.001, now + 0.065);
     o.connect(g);
-    g.connect(this.master);
+    g.connect(out);
     o.start(now);
     o.stop(now + 0.07);
   }
@@ -1165,22 +1216,34 @@ export class SoundEngine {
     this._noise(0.55, "lowpass", 360, 0.9, 0.45, 0.001);
   }
 
-  /** 饕餮三阶狂暴砸地冲击波 */
-  playBossSlam() {
+  /** 饕餮/玄武三阶狂暴砸地冲击波（支持左右立体声空间定位） */
+  playBossSlam(pan = 0) {
     if (!this.ctx) return;
     const now = this.ctx.currentTime;
+    const out = this._routeWithPan(pan, this.sfxHeavy || this.master);
     const o = this.ctx.createOscillator();
     const g = this.ctx.createGain();
     o.type = "sine";
     o.frequency.setValueAtTime(110, now);
     o.frequency.exponentialRampToValueAtTime(22, now + 0.65);
-    g.gain.setValueAtTime(0.82, now);
+    g.gain.setValueAtTime(0.76, now);
     g.gain.exponentialRampToValueAtTime(0.001, now + 0.70);
     o.connect(g);
-    g.connect(this.master);
+    g.connect(out);
     o.start(now);
     o.stop(now + 0.74);
-    this._noise(0.62, "lowpass", 440, 0.7, 0.68, 0.001);
+    this._sweepNoise({
+      t0: now,
+      dur: 0.62,
+      fStart: 540,
+      fEnd: 110,
+      q: 0.7,
+      type: "lowpass",
+      gainPeak: 0.60,
+      usePink: true,
+      bus: out,
+      wetSend: 0.36,
+    });
   }
 
   /** 成就解锁清越五声玉磐连响 */
@@ -1398,5 +1461,68 @@ export class SoundEngine {
       o.stop(t0 + 0.58);
     });
     this._noise(0.65, "lowpass", 620, 0.7, 0.58, 0.001);
+  }
+
+  /** 画境评阶跃升五声玉磬清鸣（D→C→B→A→S 逐阶拔高，登顶「墨神」加双声编钟泛音！） */
+  playStyleRankUp(rankIdx = 1) {
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+    const notes = [329.63, 440.0, 587.33, 783.99, 1174.66];
+    const base = notes[Math.max(0, Math.min(notes.length - 1, rankIdx))];
+    const chord = rankIdx >= 4 ? [base * 0.5, base, base * 1.5, base * 2.0] : [base, base * 1.5];
+    const amps = rankIdx >= 4 ? [0.32, 0.34, 0.20, 0.13] : [0.28, 0.16];
+    const decs = rankIdx >= 4 ? [0.54, 0.46, 0.34, 0.24] : [0.28, 0.20];
+    this._modalRing(chord, amps, decs, now, rankIdx >= 4 ? 0.38 : 0.18);
+  }
+
+  /**
+   * F 键 · 六兵器专属「兵锋秘式」独立声纹：
+   * rifle 墨针三连突 | railgun 观星贯日炮 | shotgun 碎玉震雷轰 | rocket 火龙三莲散 | modao 孤鸿斩月波 | crossbow 墨鹤五矢扇
+   */
+  playWeaponArt(weaponId = "rifle") {
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+    if (weaponId === "rifle") {
+      // 墨针三连突：0 / 68 / 136ms 递升青瓷穿甲三连点射
+      [0, 0.068, 0.136].forEach((off, i) => {
+        const p = 1.0 + i * 0.13;
+        this._punchOsc({ t0: now + off, dur: 0.095, fStart: 320 * p, fEnd: 68, type: "triangle", gainPeak: 0.68, bus: this.sfxPunch, wetSend: 0.20 });
+        this._sweepNoise({ t0: now + off, dur: 0.09, fStart: 3200 * p, fEnd: 880, q: 1.0, gainPeak: 0.58, usePink: true, bus: this.sfxPunch, wetSend: 0.24 });
+        this._modalRing([1680 * p, 3120 * p], [0.16, 0.09], [0.09, 0.06], now + off + 0.012, 0.18);
+      });
+    } else if (weaponId === "railgun") {
+      // 观星贯日炮：双频雷霆贯日 + 青铜大编钟星仪和鸣
+      this._punchOsc({ t0: now, dur: 0.56, fStart: 240, fEnd: 22, type: "sine", gainPeak: 0.78, bus: this.sfxHeavy, wetSend: 0.45 });
+      this._sweepNoise({ t0: now, dur: 0.46, fStart: 5600, fEnd: 280, q: 0.8, gainPeak: 0.56, usePink: true, bus: this.sfxHeavy, wetSend: 0.56 });
+      this._modalRing([293.66, 587.33, 1174.66, 2349.32], [0.22, 0.18, 0.12, 0.07], [0.68, 0.52, 0.38, 0.24], now + 0.01, 0.52);
+    } else if (weaponId === "shotgun") {
+      // 碎玉震雷轰：双层震地低爆 + 五簇高频翡翠玉片飞溅
+      this._punchOsc({ t0: now, dur: 0.30, fStart: 155, fEnd: 24, type: "triangle", gainPeak: 0.78, bus: this.sfxHeavy, wetSend: 0.42 });
+      this._sweepNoise({ t0: now, dur: 0.32, fStart: 2800, fEnd: 240, q: 0.65, type: "lowpass", gainPeak: 0.70, usePink: true, bus: this.sfxHeavy, wetSend: 0.48 });
+      [0, 0.018, 0.038, 0.062].forEach((off, idx) => {
+        this._modalRing([2800 + idx * 480, 4400 + idx * 360], [0.11, 0.06], [0.08, 0.05], now + off, 0.22);
+      });
+    } else if (weaponId === "rocket") {
+      // 火龙三莲散：三连错峰青铜龙筒“咚噗-咚噗-咚噗”齐射 + 烈焰怒涛
+      [0, 0.078, 0.156].forEach((off, idx) => {
+        const p = 0.94 + idx * 0.08;
+        this._punchOsc({ t0: now + off, dur: 0.17, fStart: 168 * p, fEnd: 48, type: "sine", gainPeak: 0.46, bus: this.sfxPunch, wetSend: 0.36 });
+        this._sweepNoise({ t0: now + off, dur: 0.22, fStart: 280 * p, fEnd: 145, q: 3.8, gainPeak: 0.38, usePink: true, bus: this.sfxPunch, wetSend: 0.38 });
+      });
+      this._sweepNoise({ t0: now + 0.04, dur: 0.56, fStart: 620, fEnd: 1750, q: 0.9, attack: 0.08, gainPeak: 0.42, usePink: true, bus: this.sfxPunch, wetSend: 0.48 });
+    } else if (weaponId === "modao") {
+      // 孤鸿斩月波：拔刀蓄势旋风 + 龙渊弯月刀气凌空破啸
+      this._punchOsc({ t0: now, dur: 0.26, fStart: 190, fEnd: 42, type: "sine", gainPeak: 0.62, bus: this.sfxPunch, wetSend: 0.40 });
+      this._sweepNoise({ t0: now, dur: 0.36, fStart: 360, fEnd: 3400, q: 1.1, attack: 0.025, gainPeak: 0.66, usePink: true, bus: this.sfxPunch, wetSend: 0.46 });
+      this._modalRing([587.33, 1174.66, 1760.0, 2936.65], [0.24, 0.20, 0.13, 0.07], [0.50, 0.40, 0.30, 0.20], now + 0.015, 0.48);
+    } else {
+      // 墨鹤五矢扇：五连清脆蚕丝弦连拨 + 群羽穿云哨风
+      [0, 0.020, 0.040, 0.060, 0.080].forEach((off, idx) => {
+        const p = 0.92 + idx * 0.065;
+        this._punchOsc({ t0: now + off, dur: 0.14, fStart: 315 * p, fEnd: 205 * p, type: "triangle", gainPeak: 0.34, bus: this.sfxDry, wetSend: 0.18 });
+        this._modalRing([1620 * p, 3020 * p], [0.14, 0.08], [0.032, 0.022], now + off, 0.08);
+      });
+      this._sweepNoise({ t0: now + 0.02, dur: 0.24, fStart: 5000, fEnd: 1600, q: 2.2, gainPeak: 0.48, bus: this.sfxDry, wetSend: 0.26 });
+    }
   }
 }

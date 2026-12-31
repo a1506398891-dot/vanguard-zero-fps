@@ -104,14 +104,20 @@ export class CombatSystem {
     g.hud.spawnDamageNumber(hitPoint, g.pipeline.camera, res.damage, res.isCrit);
     g.modes?.recordPracticeDamage?.(res.damage, res.isCrit);
 
-    // 命中/暴击/折臂持续积蓄墨韵绝技气槽
-    g.player.addQi(res.isCrit ? 6 : 2);
+    // 命中/暴击/折臂持续积蓄墨韵绝技气槽与画境墨意
+    const styleBuffs = g.styleRank?.getBuffs?.();
+    const qiMult = styleBuffs?.qiMult || 1.0;
+    g.player.addQi((res.isCrit ? 6 : 2) * qiMult);
+    if (res.isCrit && !res.killed) {
+      g.styleRank?.addAction(14, "破心", weaponCfg.id, "#c92820");
+    }
 
     if (res.dismembered && !res.killed) {
       g.stats.dismembers++;
       g.stats.score += res.score;
       g.stats.credits += res.credits;
-      g.player.addQi(12);
+      g.player.addQi(12 * qiMult);
+      g.styleRank?.addAction(48, "折臂断机", weaponCfg.id, "#c88224");
       g.achievements?.recordDismemberOnly();
       g.hud.pushFeed(`构件崩落 ${res.enemy.spec.name} +${res.score} / +${res.credits} CR`, "#c88224");
     }
@@ -120,22 +126,44 @@ export class CombatSystem {
       g.stats.kills++;
       if (res.isCrit) g.stats.headshots++;
       if (res.dismembered) g.stats.dismembers++;
-      g.player.addQi(res.enemy.spec.isBoss ? 40 : res.isCrit ? 22 : 16);
+      g.player.addQi((res.enemy.spec.isBoss ? 40 : res.isCrit ? 22 : 16) * qiMult);
 
       const now = performance.now() * 0.001;
       if (now - g.stats.lastKillTime < 4.5) g.stats.streak++;
       else g.stats.streak = 1;
       g.stats.lastKillTime = now;
 
+      // 画境评阶推进 + 赏金加成 + S·墨神斩杀回盾！
+      const stylePts = res.enemy.spec.isBoss
+        ? 220
+        : (res.isCrit ? 92 : 64) + (res.dismembered ? 35 : 0) + (weaponCfg.isWeaponArt ? 38 : 0);
+      const styleTag = res.enemy.spec.isBoss
+        ? "斩落巨像"
+        : weaponCfg.isWeaponArt
+          ? "秘式斩敌"
+          : res.isCrit
+            ? "破心绝杀"
+            : g.player.dashHasteTimer > 0 || g.player.dashTimer > 0
+              ? "踏墨破阵"
+              : "墨锋斩落";
+      g.styleRank?.addAction(stylePts, styleTag, weaponCfg.id, res.isCrit ? "#c92820" : "#1d7f84");
+      const postBuffs = g.styleRank?.getBuffs?.();
+      const scoreMult = postBuffs?.scoreMult || 1.0;
+      if ((postBuffs?.shieldOnKill || 0) > 0) {
+        g.player.heal(0, postBuffs.shieldOnKill);
+      }
+
       const streakBonus = g.stats.streak >= 2 ? (g.stats.streak - 1) * 50 : 0;
       const streakCr = g.stats.streak >= 2 ? (g.stats.streak - 1) * 10 : 0;
-      g.stats.score += res.score + streakBonus;
-      g.stats.credits += res.credits + streakCr;
+      const finalScore = Math.round((res.score + streakBonus) * scoreMult);
+      const finalCr = Math.round((res.credits + streakCr) * scoreMult);
+      g.stats.score += finalScore;
+      g.stats.credits += finalCr;
 
       // 成就统计与新关卡模式目标进度推进
       g.achievements?.recordKill(res, weaponCfg.id, g.stats.streak, Boolean(g.player.isHoldingBreath));
       g.modes?.onEnemyKilled(res, g.loop.lastScopeBlend > 0.45);
-      g.mp?.recordHostCoopKill?.(res.score + streakBonus);
+      g.mp?.recordHostCoopKill?.(finalScore);
 
       // 四象丹青灵符击杀触发：白虎嗜血 / 玄武满匣 / 朱雀爆裂
       const bl = g.blessings || {};
@@ -378,7 +406,7 @@ export class CombatSystem {
           g.mp?.broadcastVfx?.("explosion", { to: [hitPos.x, hitPos.y, hitPos.z], scale: 2.2, color: 0xd43022 });
           g.particles.spawnInkDecal(hitPos, new THREE.Vector3(0, 1, 0), 1.65, 5.5, 0x10151c);
           g.particles.spawnInkMist(hitPos.clone().add(new THREE.Vector3(0, 0.7, 0)), 1.6, 1.35, 0x181f28, 0.56);
-          g.sound.playExplosion(true);
+          g.sound.playExplosion(true, g.sound.computePan(hitPos, g.player.pos, g.player.yaw));
           g.player.addShake(0.14, 0.28);
           let hitOne = false;
           if ((g.hazards?.detonateInRadius(hitPos, splashR) || 0) > 0) hitOne = true;
@@ -501,22 +529,24 @@ export class CombatSystem {
         }
       }
 
+      const sGolden = Boolean(g.styleRank?.getBuffs?.()?.goldenInk);
+      const tCol = sGolden ? 0xf0b838 : weaponCfg.tracerColor;
       if (weaponCfg.type === "railgun") {
-        g.particles.spawnRailgunBeam(muzzleWorld, beamEnd);
+        g.particles.spawnRailgunBeam(muzzleWorld, beamEnd, sGolden ? 0xf0b838 : 0xd93224, 0x12171f);
         g.mp?.broadcastVfx?.("railgun", { fromPos: [muzzleWorld.x, muzzleWorld.y, muzzleWorld.z], to: [beamEnd.x, beamEnd.y, beamEnd.z] });
       } else if (weaponCfg.type === "shotgun") {
-        g.particles.spawnBulletTracer(muzzleWorld, beamEnd, weaponCfg.tracerColor, 0.026, 2.0, 145);
-        if (p === 0) g.mp?.broadcastVfx?.("tracer", { fromPos: [muzzleWorld.x, muzzleWorld.y, muzzleWorld.z], to: [beamEnd.x, beamEnd.y, beamEnd.z], color: weaponCfg.tracerColor });
+        g.particles.spawnBulletTracer(muzzleWorld, beamEnd, tCol, 0.026, 2.0, 145);
+        if (p === 0) g.mp?.broadcastVfx?.("tracer", { fromPos: [muzzleWorld.x, muzzleWorld.y, muzzleWorld.z], to: [beamEnd.x, beamEnd.y, beamEnd.z], color: tCol });
       } else {
-        g.particles.spawnBulletTracer(muzzleWorld, beamEnd, weaponCfg.tracerColor, 0.036, 3.0, 130);
-        g.mp?.broadcastVfx?.("tracer", { fromPos: [muzzleWorld.x, muzzleWorld.y, muzzleWorld.z], to: [beamEnd.x, beamEnd.y, beamEnd.z], color: weaponCfg.tracerColor });
+        g.particles.spawnBulletTracer(muzzleWorld, beamEnd, tCol, 0.036, 3.0, 130);
+        g.mp?.broadcastVfx?.("tracer", { fromPos: [muzzleWorld.x, muzzleWorld.y, muzzleWorld.z], to: [beamEnd.x, beamEnd.y, beamEnd.z], color: tCol });
       }
     }
 
     if (anyPelletHit) g.stats.shotsHit++;
   }
 
-  /** 陌刀弹反敌军飞弹反馈：加分、充能墨韵（白虎灵符翻倍反伤与充能）、战报提示与成就记录 */
+  /** 陌刀弹反敌军飞弹反馈：加分、充能墨韵、抬升画境评阶与成就记录 */
   onProjectileDeflected(proj = null) {
     const g = this.game;
     const baihu = g.blessings?.baihu_modao || 0;
@@ -525,6 +555,7 @@ export class CombatSystem {
     }
     g.stats.score += 45;
     g.player.addQi(22 * (1 + baihu));
+    g.styleRank?.addAction(78, "陌刀弹锋", "modao", "#269952");
     g.hud.triggerHitmarker(true, false);
     g.hud.pushFeed(
       baihu > 0 ? "断墨陌刀 · 白虎反噬弹反！+45" : "断墨陌刀 · 剑气弹反敌弹！+45",
@@ -532,6 +563,223 @@ export class CombatSystem {
     );
     g.hud.pushSubtitle("blade_deflect", "断墨剑气弹反成功！", null, g.player, false);
     g.achievements?.recordDeflect?.();
+  }
+
+  /** F 键 · 六兵器专属「兵锋秘式」实弹执行引擎 */
+  triggerWeaponArt() {
+    const g = this.game;
+    const act = g.weapons?.triggerWeaponArt?.(g.player, g.pipeline);
+    if (!act || !act.ok) return false;
+
+    const { weaponId, cfg, art, scaledDamage } = act;
+    const artCfg = { ...cfg, isWeaponArt: true };
+    const eye = g.player.getEyePosition();
+    const baseDir = g.player.getLookDirection();
+    const muzzleWorld = g.weapons.getWorldMuzzlePos(g.pipeline.camera);
+    const up = new THREE.Vector3(0, 1, 0);
+
+    g.stats.shotsFired++;
+    g.styleRank?.addAction(36, art.name, weaponId, "#d49a24");
+    g.achievements?.recordWeaponArt?.(weaponId);
+    g.hud.pushFeed(`兵锋秘式 ·【${art.name}】释放！`, "#e2b24e");
+
+    if (weaponId === "rifle") {
+      // 1. 墨锋连铳 · 墨针三连突：瞬发 3 发零扩散高速穿甲金墨连珠（1.35× 伤害，直击弱点！）
+      const needleDmg = Math.round(scaledDamage * 1.35);
+      for (let i = 0; i < 3; i++) {
+        const dir = baseDir.clone();
+        dir.x += (i - 1) * 0.004;
+        dir.normalize();
+        const wHit = this.raycastWorldAnalytical(eye, dir, 160);
+        const maxD = wHit ? wHit.distance : 160;
+        const jHit = g.hazards?.raycastJars(eye, dir, maxD);
+        if (jHit) g.hazards.detonateJar(jHit.jar);
+        const eHits = g.enemies.raycastEnemiesAnalytical(eye, dir, maxD);
+        let endPt = wHit ? wHit.point.clone() : eye.clone().addScaledVector(dir, 140);
+        if (eHits.length > 0) {
+          const h = eHits[0];
+          endPt = h.point.clone();
+          g.stats.shotsHit++;
+          if (g.mp?.isCoopGuest()) {
+            g.mp.reportGuestEnemyHit(h.enemy, needleDmg, h.isCrit, cfg.critMultiplier, h.point, h.hitLimb, 0.75);
+          } else {
+            const res = g.enemies.damageEnemy(h.enemy, needleDmg, h.isCrit, cfg.critMultiplier, h.point, h.normal, {
+              staggerPower: 0.75,
+              hitLimb: h.hitLimb,
+            });
+            this.processDamageResult(res, h.point, artCfg);
+          }
+        }
+        g.particles.spawnBulletTracer(muzzleWorld, endPt, 0xf0be46, 0.044, 3.8, 165);
+      }
+    } else if (weaponId === "railgun") {
+      // 2. 破云神臂炮 · 观星贯日炮：全穿透超宽青金星束（1.55× 伤害 + 强硬直击退！）
+      const starDmg = Math.round(scaledDamage * 1.55);
+      const wHit = this.raycastWorldAnalytical(eye, baseDir, 165);
+      const maxD = wHit ? wHit.distance : 165;
+      const jHit = g.hazards?.raycastJars(eye, baseDir, maxD);
+      if (jHit) g.hazards.detonateJar(jHit.jar);
+      const eHits = g.enemies.raycastEnemiesAnalytical(eye, baseDir, maxD);
+      const endPt = wHit ? wHit.point.clone() : eye.clone().addScaledVector(baseDir, 155);
+      const critMult = cfg.critMultiplier + (g.blessings?.qinglong_pierce || 0) * 0.45;
+      for (const h of eHits) {
+        if (!h.enemy?.alive) continue;
+        g.stats.shotsHit++;
+        if (g.mp?.isCoopGuest()) {
+          g.mp.reportGuestEnemyHit(h.enemy, starDmg, h.isCrit, critMult, h.point, h.hitLimb, 2.2);
+        } else {
+          const res = g.enemies.damageEnemy(h.enemy, starDmg, h.isCrit, critMult, h.point, h.normal, {
+            staggerPower: 2.2,
+            hitLimb: h.hitLimb,
+          });
+          this.processDamageResult(res, h.point, artCfg);
+        }
+      }
+      g.particles.spawnRailgunBeam(muzzleWorld, endPt, 0xf0c248, 0x1a7f88);
+      if (wHit) g.particles.spawnInkDecal(wHit.point, wHit.normal, 1.05, 4.5, 0x121720);
+    } else if (weaponId === "shotgun") {
+      // 3. 碎玉霹雳铳 · 碎玉震雷轰：12 丸宽扇翡翠震雷齐射 + 贴脸敌军震飞退却！
+      const blastDmg = Math.round(scaledDamage * 1.25);
+      let anyHit = false;
+      for (let p = 0; p < 12; p++) {
+        const yawOff = ((p / 11) - 0.5) * 0.24;
+        const pitchOff = ((p % 3) - 1) * 0.032;
+        const dir = baseDir.clone().applyAxisAngle(up, yawOff);
+        dir.y += pitchOff;
+        dir.normalize();
+        const wHit = this.raycastWorldAnalytical(eye, dir, 48);
+        const maxD = wHit ? wHit.distance : 48;
+        const jHit = g.hazards?.raycastJars(eye, dir, maxD);
+        if (jHit) {
+          g.hazards.detonateJar(jHit.jar);
+          anyHit = true;
+        }
+        const eHits = g.enemies.raycastEnemiesAnalytical(eye, dir, maxD);
+        let endPt = wHit ? wHit.point.clone() : eye.clone().addScaledVector(dir, 40);
+        if (eHits.length > 0 && eHits[0].enemy?.alive) {
+          const h = eHits[0];
+          endPt = h.point.clone();
+          anyHit = true;
+          if (!g.mp?.isCoopGuest()) {
+            const res = g.enemies.damageEnemy(h.enemy, blastDmg, h.isCrit, cfg.critMultiplier, h.point, h.normal, {
+              staggerPower: 1.85,
+              hitLimb: h.hitLimb,
+            });
+            // 震雷击退敌军 1.6m（尤其克制贴脸赤蛊蛛鼎！）
+            if (h.enemy.alive && !h.enemy.spec.isBoss) {
+              h.enemy.group.position.addScaledVector(dir, 1.4);
+            }
+            this.processDamageResult(res, h.point, artCfg);
+          } else {
+            g.mp.reportGuestEnemyHit(h.enemy, blastDmg, h.isCrit, cfg.critMultiplier, h.point, h.hitLimb, 1.85);
+          }
+        }
+        g.particles.spawnBulletTracer(muzzleWorld, endPt, p % 2 === 0 ? 0x26b482 : 0xf0be46, 0.034, 2.4, 150);
+      }
+      if (anyHit) g.stats.shotsHit++;
+    } else if (weaponId === "rocket") {
+      // 4. 惊雷火龙筒 · 火龙三莲散：三连扇形莲苞火龙弹覆盖阵地！
+      const triDmg = Math.round(scaledDamage * 0.78);
+      for (const yawOff of [-0.14, 0, 0.14]) {
+        const dir = baseDir.clone().applyAxisAngle(up, yawOff).normalize();
+        g.particles.spawnRocket(muzzleWorld, dir, 40, triDmg, 5.8, (hitPos, dmg, splashR) => {
+          g.particles.spawnExplosion(hitPos, 1.85, 0xd43022);
+          g.particles.spawnInkDecal(hitPos, new THREE.Vector3(0, 1, 0), 1.35, 5.0, 0x10151c);
+          g.sound.playExplosion(true, g.sound.computePan(hitPos, g.player.pos, g.player.yaw));
+          g.hazards?.detonateInRadius(hitPos, splashR);
+          if (!g.mp?.isCoopGuest()) {
+            g.enemies.applySplashDamage(hitPos, splashR, dmg, null, (res) => {
+              g.stats.shotsHit++;
+              this.processDamageResult(res, res.enemy.group.position.clone().add(new THREE.Vector3(0, 1.4, 0)), artCfg);
+            });
+          }
+        });
+      }
+    } else if (weaponId === "modao") {
+      // 5. 断墨陌刀 · 孤鸿斩月波：飞驰 20m 穿透弯月青金剑气波 + 沿途自动弹反敌弹！
+      const waveDmg = Math.round(scaledDamage * 1.45);
+      g.particles.spawnBladeWave(eye, baseDir, 34, 20, waveDmg, (prevPos, nextPos, wave) => {
+        const seg = new THREE.Vector3().subVectors(nextPos, prevPos);
+        const dist = seg.length();
+        if (dist < 0.001) return false;
+        const segDir = seg.divideScalar(dist);
+
+        // 沿途 3.6m 范围自动弹反敌军飞弹 + 引爆火药坛！
+        g.enemies.deflectNearbyProjectiles(nextPos, wave.dir, 3.6, (proj) => this.onProjectileDeflected(proj));
+        g.hazards?.detonateInRadius(nextPos, 2.2);
+
+        const wHit = this.raycastWorldAnalytical(prevPos, segDir, dist + 0.35);
+        for (const e of [...g.enemies.enemies]) {
+          if (!e.alive || wave.hitIds.has(e.id)) continue;
+          const center = e.group.position.clone();
+          center.y += e.spec.isFlying ? 0 : e.spec.height * 0.55;
+          if (center.distanceTo(nextPos) <= e.spec.radius + 1.55) {
+            wave.hitIds.add(e.id);
+            g.stats.shotsHit++;
+            if (g.mp?.isCoopGuest()) {
+              g.mp.reportGuestEnemyHit(e, wave.damage, true, cfg.critMultiplier, center, null, 1.9);
+            } else {
+              const res = g.enemies.damageEnemy(e, wave.damage, true, cfg.critMultiplier, center, wave.dir.clone().negate(), {
+                staggerPower: 1.9,
+              });
+              this.processDamageResult(res, center, artCfg);
+            }
+          }
+        }
+        if (wHit) {
+          g.particles.spawnImpactSparks(wHit.point, wHit.normal, 0x20b2a8, 12);
+          g.particles.spawnInkDecal(wHit.point, wHit.normal, 0.85, 4.5, 0x121820);
+          return true;
+        }
+        return false;
+      });
+    } else {
+      // 6. 穿云诸葛连弩 · 墨鹤五矢扇：瞬发 5 支扇形穿云羽箭齐射！
+      const fanDmg = Math.round(scaledDamage * 0.95);
+      const pierceCritMult = cfg.critMultiplier + (g.blessings?.qinglong_pierce || 0) * 0.45;
+      for (const yawOff of [-0.12, -0.06, 0, 0.06, 0.12]) {
+        const dir = baseDir.clone().applyAxisAngle(up, yawOff);
+        dir.y += 0.020;
+        dir.normalize();
+        g.particles.spawnArrow(muzzleWorld, dir, 54, cfg.arrowGravity || 11.5, fanDmg, cfg.maxPierce || 4, (prevPos, nextPos, arrow) => {
+          const seg = new THREE.Vector3().subVectors(nextPos, prevPos);
+          const dist = seg.length();
+          if (dist < 0.0005) return false;
+          const segDir = seg.divideScalar(dist);
+          const wHit = this.raycastWorldAnalytical(prevPos, segDir, dist + 0.14);
+          const maxD = wHit ? wHit.distance : dist + 0.25;
+          const jHit = g.hazards?.raycastJars(prevPos, segDir, maxD);
+          if (jHit) {
+            g.hazards.detonateJar(jHit.jar);
+            return true;
+          }
+          const eHits = g.enemies.raycastEnemiesAnalytical(prevPos, segDir, maxD);
+          for (const h of eHits) {
+            if (!h.enemy?.alive || arrow.hitIds.has(h.enemy.id)) continue;
+            arrow.hitIds.add(h.enemy.id);
+            arrow.pierced++;
+            g.stats.shotsHit++;
+            if (!g.mp?.isCoopGuest()) {
+              const res = g.enemies.damageEnemy(h.enemy, arrow.damage, h.isCrit, pierceCritMult, h.point, h.normal, {
+                staggerPower: 0.85,
+                hitLimb: h.hitLimb,
+              });
+              this.processDamageResult(res, h.point, artCfg);
+            } else {
+              g.mp.reportGuestEnemyHit(h.enemy, arrow.damage, h.isCrit, pierceCritMult, h.point, h.hitLimb, 0.85);
+            }
+            if (arrow.pierced >= 2) g.achievements?.recordCrossbowPierce?.(arrow.pierced);
+            if (arrow.pierced >= arrow.maxPierce) return true;
+          }
+          if (wHit) {
+            g.particles.spawnImpactSparks(wHit.point, wHit.normal, 0x1a7e82, 5);
+            return true;
+          }
+          return false;
+        });
+      }
+    }
+    return true;
   }
 
   /** E 键「墨影瞬步」：高速闪避 + 0.24s 无敌帧 + 三团水墨残影 */
@@ -624,6 +872,7 @@ export class CombatSystem {
     if (blocked) return;
 
     g.sound.playPlayerHurt(shieldBroken);
+    g.styleRank?.onPlayerDamaged?.(effectiveDmg);
     if (shieldBroken) {
       g.pipeline.triggerShieldBreakFlash();
       g.hud.pushFeed("警讯：护体罡气已碎！速借掩体调息", "#1d7f84");

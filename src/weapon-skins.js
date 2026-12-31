@@ -84,6 +84,37 @@ function getSkinTexture(skinId) {
         ctx.fill();
       }
     }
+  } else if (skinId === "ink_god") {
+    // 墨神 · 泼金青绿：深玄松烟墨底 + 千里江山青绿山水晕染 + 泥金狂草金线
+    const grad = ctx.createLinearGradient(0, 0, size, size);
+    grad.addColorStop(0, "#101620");
+    grad.addColorStop(0.5, "#143d48");
+    grad.addColorStop(1, "#0d1c22");
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, size, size);
+    for (let row = 0; row < 5; row++) {
+      const baseY = 44 + row * 48;
+      ctx.fillStyle = row % 2 === 0 ? "rgba(32, 162, 140, 0.45)" : "rgba(24, 108, 128, 0.40)";
+      ctx.beginPath();
+      ctx.moveTo(0, baseY + 32);
+      for (let x = 0; x <= size; x += 16) {
+        const y = baseY - Math.abs(Math.sin((x / size) * Math.PI * 2 + row * 1.1)) * 28;
+        ctx.lineTo(x, y);
+      }
+      ctx.lineTo(size, baseY + 36);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = "#f0c850";
+      ctx.lineWidth = 2.4;
+      ctx.stroke();
+    }
+    // 洒金星点
+    ctx.fillStyle = "#f7dc7a";
+    for (let i = 0; i < 42; i++) {
+      const gx = (i * 67 + 19) % size;
+      const gy = (i * 97 + 13) % size;
+      ctx.fillRect(gx, gy, 3, 3);
+    }
   }
 
   const tex = new THREE.CanvasTexture(c);
@@ -160,6 +191,12 @@ export function applySkinToWeaponObject(root, skinId = "default") {
       mat.metalness = orig.metalness > 0.55 ? 0.82 : 0.26;
       mat.emissive.setHex(0x420b08);
       mat.emissiveIntensity = 0.20;
+    } else if (skinId === "ink_god") {
+      mat.color.setHex(orig.metalness > 0.55 ? 0xffe07a : 0xeaf6f4);
+      mat.roughness = 0.18;
+      mat.metalness = orig.metalness > 0.55 ? 0.88 : 0.34;
+      mat.emissive.setHex(0x0c3438);
+      mat.emissiveIntensity = 0.28;
     }
     mat.needsUpdate = true;
   });

@@ -44,6 +44,7 @@ export class PlayerController {
     this.maxShield = 100;
     this.shield = 100;
     this.moveSpeedMult = 1.0;
+    this.styleMoveMult = 1.0;
     this.shieldRegenRate = 20;
     this.shieldRegenDelay = 0;
     this.spawnInvulnTimer = 0;
@@ -175,6 +176,7 @@ export class PlayerController {
       this.maxHealth = this.baseMaxHealth;
       this.maxShield = this.baseMaxShield;
       this.moveSpeedMult = 1.0;
+    this.styleMoveMult = 1.0;
       this.shieldRegenRate = 20;
     }
     this.health = this.maxHealth;
@@ -520,7 +522,8 @@ export class PlayerController {
     if (this.dashHasteTimer > 0) this.dashHasteTimer = Math.max(0, this.dashHasteTimer - dt);
     const chillMult = this.chillTimer > 0 ? 0.58 : 1.0;
     const hasteMult = this.dashHasteTimer > 0 ? 1.20 : 1.0;
-    const baseSpeed = (this.rightMouseDown ? 5.2 : this.isSprinting ? 12.8 : 8.7) * this.moveSpeedMult * chillMult * hasteMult;
+    const styleMult = this.styleMoveMult || 1.0;
+    const baseSpeed = (this.rightMouseDown ? 5.2 : this.isSprinting ? 12.8 : 8.7) * this.moveSpeedMult * chillMult * hasteMult * styleMult;
     const forward = new THREE.Vector3(-Math.sin(this.yaw), 0, -Math.cos(this.yaw));
     const right = new THREE.Vector3(Math.cos(this.yaw), 0, -Math.sin(this.yaw));
 
