@@ -1,3 +1,4 @@
+import { Landscape } from "./landscape.js";
 import * as THREE from "three";
 import { RGBELoader } from "three/addons/loaders/RGBELoader.js";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
@@ -36,6 +37,7 @@ const InkWashShader = {
     uMidTint: { value: new THREE.Color(0x2d5e64) },
     uNightMode: { value: 0.0 },
     uMapNight: { value: 0.0 },
+    uPainted: { value: 1.0 },
     uColorblind: { value: 0.0 },
     uVignette: { value: 0.24 },
     uDamage: { value: 0.0 },
@@ -75,6 +77,7 @@ const InkWashShader = {
     uniform vec3 uMidTint;
     uniform float uNightMode;
     uniform float uMapNight;
+    uniform float uPainted;
     uniform float uColorblind;
     uniform float uVignette;
     uniform float uDamage;
@@ -281,6 +284,23 @@ const InkWashShader = {
         vec3 tintedInk = mix(uInkTint * 0.72, mineralCol * 0.24, 0.38);
         float inkStroke = clamp(edge * uOutlineStrength * brushGrain * distInkSoft, 0.0, 0.72);
         col = mix(mineralCol, tintedInk, inkStroke);
+        if (uPainted > .5) {
+          // 水平面与远物不过度描黑，武器保留局部高光和金属细部。
+          float fade = isWeapon > .5 ? 0. : smoothstep(12.,58.,dc);
+          float y = dot(col,vec3(.24,.66,.1));
+          float warmth = smoothstep(.0,.34,baseCol.r-baseCol.b);
+          vec3 fill = mix(vec3(.79,.97,1.14),vec3(1.09,1.,.91),warmth);
+          col *= mix(fill,vec3(1.04,1.02,.975),smoothstep(.26,.9,y));
+          col += (col - .39) * (.135 - .09*fade);
+          col = mix(col, src, isWeapon * .16);
+          if (isSky < .5) {
+            float mist = fade * (.14+.15*(1.-uMapNight));
+            col = mix(col, mix(vec3(.83,.875,.81),vec3(.27,.41,.60),uMapNight*2.), mist);
+            col *= mix(vec3(1.),vec3(.86,.93,1.),uMapNight*(1.-warmth)*1.4);
+          } else {
+            col = mix(col,src,.43);
+          }
+        }
       }
 
       // 击杀慢动作：残墨凝滞映画感 (四周水墨加深，朱砂高对比度)
@@ -321,7 +341,8 @@ const InkWashShader = {
 
       // 狙击墨镜圆形视野压暗（置于受击/低血晕染之后，确保镜筒外圈始终深沉凝墨、中心 100% 通透！）
       if (uScopeMask > 0.01) {
-        float scopeClear = 1.0 - smoothstep(0.30, 0.44, dist);
+        float radius = length(center * uResolution) / min(uResolution.x,uResolution.y);
+        float scopeClear = 1.0 - smoothstep(0.294, 0.348, radius);
         col = mix(mix(uInkTint * 0.35, col, 0.08), col, mix(1.0, scopeClear, uScopeMask));
       }
 
@@ -425,6 +446,7 @@ export class RenderPipeline {
   constructor(canvas) {
     this.canvas = canvas;
     this.presetKey = "shuimo";
+    this.sceneScale = 1;
     this.settings = { ...RENDER_PRESETS.shuimo };
     this.outlineScale = 0.75; // 世界勾线缓冲（配合罗伯茨抗锯齿+SMAA 丝滑无锯齿，前景武器始终 1.0× 原生精描！）
     this.colorblindMode = false;
@@ -508,6 +530,7 @@ export class RenderPipeline {
     this.envTexture = null;
     this.hdrCache = new Map();
     this.outlineSkipObjects = [];
+    this.landscape = new Landscape(this);
     this.currentMapTheme = null;
     this.damageFlash = 0;
     this.shieldBreakFlash = 0;
@@ -610,7 +633,8 @@ export class RenderPipeline {
     this.sunLight = new THREE.DirectionalLight(0xfff1dc, 2.85);
     this.sunLight.position.set(28, 44, -24);
     this.sunLight.castShadow = true;
-    this.sunLight.shadow.mapSize.set(1024, 1024);
+    const shadowSize = this.gpuInfo.tier === "high" ? 2048 : 1024;
+    this.sunLight.shadow.mapSize.set(shadowSize, shadowSize);
     this.sunLight.shadow.camera.near = 5;
     this.sunLight.shadow.camera.far = 120;
     const d = 42;
@@ -646,7 +670,16 @@ export class RenderPipeline {
     this.weaponScene.add(wHemi);
   }
 
-  applyMapTheme(theme) {
+  setLandscape(enabled) {
+    const land = this.landscape;
+    land.enabled = enabled;
+    land.scene.visible = land.ready && enabled;
+    if (this.currentMapTheme) this.applyMapTheme(this.currentMapTheme, this.mapId);
+  }
+
+  applyMapTheme(theme, mapId) {
+    this.mapId = mapId;
+    this.landscape.setMap(mapId);
     if (!theme) return;
     this.currentMapTheme = theme;
     if (theme.fog_color) this.worldScene.fog.color.set(theme.fog_color);
@@ -659,6 +692,22 @@ export class RenderPipeline {
       this.reactorLight.color.set(theme.accent_light);
       this.rimLight.color.set(theme.accent_light);
     }
+    const painted = this.landscape.enabled;
+    this.inkPass.uniforms.uPainted.value = painted ? 1 : 0;
+    this.sunLight.position.set(28,44,-24);
+    this.rimLight.intensity = 1.15;
+    this.hemiLight.intensity = 1.15;
+    if (painted) {
+      const cold = mapId === "skyport", warm = mapId === "foundry";
+      this.sunLight.position.copy(this.landscape.uniforms.bodyDir.value).multiplyScalar(64);
+      this.sunLight.intensity = cold ? 2.25 : warm ? 3.95 : 3.45;
+      this.sunLight.color.set(cold ? 0xbfdfff : warm ? 0xffb06a : 0xffe3b5);
+      this.rimLight.color.set(cold ? 0x6daaff : warm ? 0xe56948 : 0x97d4de);
+      this.rimLight.intensity = cold ? 1.04 : .53;
+      this.hemiLight.intensity = cold ? .95 : .88;
+      this.worldScene.fog.density = cold ? .011 : .0095;
+    }
+    this.renderer.shadowMap.needsUpdate = true;
     if (this.inkPass) {
       if (theme.paper_tint) {
         this.inkPass.uniforms.uPaperTint.value.set(theme.paper_tint);
@@ -670,6 +719,7 @@ export class RenderPipeline {
   }
 
   async loadBlenderHDRI(url) {
+    const request = this.skyRequest = (this.skyRequest || 0) + 1;
     if (this.hdrCache.has(url)) {
       const cached = this.hdrCache.get(url);
       this.envTexture = cached.envTexture;
@@ -691,6 +741,7 @@ export class RenderPipeline {
       const envRT = pmrem.fromEquirectangular(hdr);
       const envTexture = envRT.texture;
       this.hdrCache.set(url, { hdr, envTexture });
+      if (request !== this.skyRequest) { pmrem.dispose(); return false; }
       this.envTexture = envTexture;
       this.worldScene.environment = envTexture;
       this.worldScene.background = hdr;
@@ -702,6 +753,7 @@ export class RenderPipeline {
       console.log("[SHUIMO] Loaded Blender Shanshui HDRI:", url);
       return true;
     } catch (err) {
+      if (request !== this.skyRequest) { pmrem.dispose(); return false; }
       console.warn("[SHUIMO] HDRI fallback:", err);
       const envRT = pmrem.fromScene(new RoomEnvironment(), 0.04);
       this.envTexture = envRT.texture;
@@ -728,7 +780,6 @@ export class RenderPipeline {
     this.renderer.toneMappingExposure = this.settings.exposure;
     this.renderer.shadowMap.enabled = this.settings.shadows;
     this.sunLight.castShadow = this.settings.shadows;
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, this.settings.pixelRatioCap));
     this.bloomPass.strength = this.settings.bloomStrength;
     this.bloomPass.radius = this.settings.bloomRadius;
     this.bloomPass.threshold = this.settings.bloomThreshold;
@@ -786,10 +837,16 @@ export class RenderPipeline {
     this.camera.updateProjectionMatrix();
     this.weaponCamera.aspect = w / h;
     this.weaponCamera.updateProjectionMatrix();
+    const ratio = Math.min(window.devicePixelRatio, this.settings.pixelRatioCap) * this.sceneScale;
+    if (this.renderer.getPixelRatio() !== ratio) this.renderer.setPixelRatio(ratio);
     this.renderer.setSize(w, h);
+    if (this._lastDpr !== this.renderer.getPixelRatio()) {
+      this._lastDpr = this.renderer.getPixelRatio();
+      this.composer.setPixelRatio(this._lastDpr);
+    }
     this.composer.setSize(w, h);
     if (this.bloomPass) {
-      this.bloomPass.setSize(Math.max(2, Math.floor(w * 0.5)), Math.max(2, Math.floor(h * 0.5)));
+      this.bloomPass.setSize(Math.max(2, Math.floor(w * .5 * this.sceneScale)), Math.max(2, Math.floor(h * .5 * this.sceneScale)));
     }
     const dpr = this.renderer.getPixelRatio();
     this.smaaPass.setSize(w * dpr, h * dpr);
@@ -865,6 +922,7 @@ export class RenderPipeline {
     u.uTime.value = elapsed;
     u.uScopeMask.value = scopeBlend;
 
+    this.landscape.render(this.camera,elapsed);
     this._renderNormalDepthPrepass();
     // 阴影贴图隔帧刷新（150+ FPS 下仍达 75+ Hz 动态阴影，视觉零差异且省下近半阴影开销）
     if (this.settings.shadows && ((this._frameIdx++ & 1) === 0)) {

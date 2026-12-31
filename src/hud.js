@@ -29,6 +29,11 @@ export class HUDManager {
       styleTags: document.getElementById("style-tags"),
       ammoCur: document.getElementById("ammo-cur"),
       ammoRes: document.getElementById("ammo-res"),
+      ammoTicks: document.getElementById("ammo-ticks"),
+      focus: document.getElementById("target-focus"),
+      focusLabel: document.querySelector("#target-focus b"),
+      focusRange: document.querySelector("#target-focus span"),
+      focusLife: document.querySelector("#target-focus i"),
       weaponName: document.getElementById("weapon-name"),
       reloadBarWrap: document.getElementById("reload-bar-wrap"),
       reloadBarFill: document.getElementById("reload-bar-fill"),
@@ -143,6 +148,7 @@ export class HUDManager {
 
   setVisible(show) {
     this.el.hud.classList.toggle("hidden", !show);
+    if (!show) { this.el.focus.classList.add("hidden"); this._domCache.focusVisible = false; }
   }
 
   /** 无障碍色弱模式：切换罗盘与受击指示为高对比琥珀橙 + 钴蓝配色 */
@@ -227,6 +233,7 @@ export class HUDManager {
 
   triggerHitmarker(isCrit = false, killed = false) {
     this.hitTimer = killed ? 0.25 : 0.14;
+    this.hitDuration = this.hitTimer;
     this.el.hitmarker.classList.remove("hidden", "crit", "kill");
     if (isCrit) this.el.hitmarker.classList.add("crit");
     if (killed) this.el.hitmarker.classList.add("kill");
@@ -331,7 +338,7 @@ export class HUDManager {
   }
 
   update(dt, realDt, player, weapons, enemies, stats, scopeBlend, slowMoBlend = 0, scopeRangeInfo = null, extra = null) {
-    this.fpsAccum += realDt;
+    this.fpsAccum += extra?.frameTime ?? realDt;
     this.fpsFrames++;
     if (this.fpsAccum >= 0.4) {
       this.fpsDisplay = Math.round(this.fpsFrames / this.fpsAccum);
@@ -440,6 +447,32 @@ export class HUDManager {
     const cfg = weapons.config;
     const st = weapons.state;
     const maxMag = weapons.getMagSize();
+    const ticks = this.el.ammoTicks;
+    if (this._domCache.mag !== maxMag || this._domCache.tickAmmo !== st.ammo || this._domCache.melee !== !!cfg.isMelee) {
+      ticks.classList.toggle("hidden", !!cfg.isMelee);
+      if (!cfg.isMelee) {
+        ticks.style.setProperty("--step", (100/Math.max(maxMag,1))+"%");
+        ticks.style.setProperty("--fill", Math.min(100,100*st.ammo/Math.max(maxMag,1))+"%");
+        ticks.classList.toggle("low", st.ammo <= Math.ceil(maxMag*.25));
+      }
+      this._domCache.tickAmmo = st.ammo;
+      this._domCache.mag = maxMag;
+      this._domCache.melee = !!cfg.isMelee;
+    }
+    // 只显示准星射线首先命中的存活目标。遮挡物、移开准星和死亡立即取消。
+    const aim = extra?.focus;
+    const visible = !!(aim?.enemy?.alive && !aim.enemy.spec.isBoss && scopeBlend < .12);
+    if (visible !== this._domCache.focusVisible) {
+      this.el.focus.classList.toggle("hidden", !visible);
+      this._domCache.focusVisible = visible;
+    }
+    if (visible) {
+      const hp = Math.max(0,aim.enemy.hp / Math.max(1,aim.enemy.maxHp));
+      this._setText("focusN",this.el.focusLabel,aim.targetName);
+      this._setText("focusD",this.el.focusRange,(aim.isCritAim ? "破心 · " : "")+Math.round(aim.dist)+" 米");
+      this._setWidth("focusH",this.el.focusLife,(hp*100).toFixed(1)+"%");
+      this.el.focus.classList.toggle("weak",!!aim.isCritAim);
+    }
     this._setText("wName", this.el.weaponName, cfg.name);
     if (cfg.isMelee) {
       this._setText("ammoC", this.el.ammoCur, "∞");
@@ -455,7 +488,7 @@ export class HUDManager {
         this._domCache.ammoLow = isLow;
         this.el.ammoCur.classList.toggle("low", isLow);
       }
-      this._setText("ammoR", this.el.ammoRes, `/ ${st.reserve}`);
+      this._setText("ammoR", this.el.ammoRes, weapons.modeOverrides?.infiniteReserve ? "/ ∞" : `/ ${st.reserve}`);
     }
 
     if (this._domCache.activeSlot !== weapons.currentId) {
@@ -613,6 +646,9 @@ export class HUDManager {
 
     if (this.hitTimer > 0) {
       this.hitTimer -= realDt;
+      const pulse = Math.max(0,this.hitTimer/this.hitDuration);
+      this.el.hitmarker.style.transform = `scale(${1 + .62 * pulse ** 3})`;
+      this.el.hitmarker.style.opacity = String(Math.min(1,pulse*3));
       if (this.hitTimer <= 0) this.el.hitmarker.classList.add("hidden");
     }
 

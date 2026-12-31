@@ -55,6 +55,16 @@ export class TutorialController {
       return;
     }
     const km = this.game.settings.keys;
+    if (this.game.touchControls?.enabled) {
+      const tips = [
+        ["移动与视角","左手推摇杆移动，右手滑动转向。点「瞬步」闪避。"],
+        ["瞄准与击发","按住「击发」射击，点「镜/挡」开镜。金色准星表示弱点。"],
+        ["切换兵器","点「切兵」轮换武器。陌刀可以格挡，连弩可以穿透。"],
+      ];
+      const [title,text] = tips[this.stage] || tips[0];
+      this.game.hud.setTutorial(`${this.stage+1} / 3 · ${title}`,text,true);
+      return;
+    }
     const steps = [
       [
         "演武引导 1 / 3 · 身法机动与双视角",

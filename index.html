@@ -2,8 +2,8 @@
 <html lang="zh-CN">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>墨影先锋 | VANGUARD ZERO · 水墨丹青 3D 射击</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>墨影先锋 · 画境版 | VANGUARD ZERO</title>
   <meta name="description" content="墨影先锋（VANGUARD ZERO）—— 宋风青绿水墨丹青 3D 动作射击网页游戏。Blender 5.3 精铸六大国风兵器、七尊机关神兽、三位三阶段四象首领（饕餮/玄武/朱雀）与精雕墨影侠客，实时焦墨勾线与第一/第三人称双视角，打开浏览器即刻畅玩！" />
   <meta property="og:type" content="website" />
   <meta property="og:title" content="墨影先锋 | VANGUARD ZERO · 水墨丹青 3D 射击" />
@@ -12,7 +12,10 @@
   <meta name="theme-color" content="#161b22" />
   <link rel="preload" as="image" href="./assets/renders/cover_hero.webp" />
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect x='4' y='4' width='56' height='56' rx='10' fill='%23c22820' stroke='%238a1812' stroke-width='4'/%3E%3Crect x='10' y='10' width='44' height='44' rx='5' fill='none' stroke='%23faf2e4' stroke-opacity='0.5' stroke-width='2'/%3E%3Ctext x='32' y='44' text-anchor='middle' font-family='STKaiti,KaiTi,serif' font-size='34' font-weight='900' fill='%23faf2e4'%3E%E5%A2%A8%3C/text%3E%3C/svg%3E" />
+  <link rel="preload" as="font" type="font/woff2" crossorigin href="./assets/brush.woff2" />
   <link rel="stylesheet" href="./style.css" />
+  <link rel="stylesheet" href="./scroll.css" />
+  <link rel="stylesheet" href="./battle.css" />
   <script type="importmap">
     {
       "imports": {
@@ -25,73 +28,77 @@
 <body>
   <canvas id="game-canvas"></canvas>
 
-  <!-- 1. 加载画卷（融入卷首国风插画：左载进度、右赏侠客红日） -->
-  <div id="loading-screen" class="overlay-screen loading-with-cover">
-    <div class="cover-art-backdrop" aria-hidden="true"></div>
-    <div class="glass-card loading-card">
-      <div class="brand-badge">水墨丹青 · BLENDER 5.3 × 实时焦墨勾线</div>
-      <div class="title-seal-row">
-        <h1>墨影先锋</h1>
-        <span class="seal-stamp">墨影</span>
-      </div>
-      <div class="loading-sub">VANGUARD ZERO · 水墨典藏版</div>
-      <div class="loading-bar"><div id="loading-bar-fill"></div></div>
-      <div id="loading-status" class="loading-status">正在研磨松烟与渲染管线...</div>
+  <div id="loading-screen" class="overlay-screen paper-scene">
+    <div class="scroll-layout">
+      <div class="wordmark"><h1>墨影先锋</h1><span>墨影</span></div>
+      <div class="latin-title">VANGUARD ZERO</div>
+      <p id="loading-status" role="status">正在展开画卷…</p>
+      <button id="reload-page" class="btn-primary hidden" onclick="location.reload()">重新加载</button>
     </div>
   </div>
 
-  <!-- 2. 主菜单（左卷右画宋风卷首：右侧完整裸露斗笠侠客红日插画，左侧精简卷轴选单） -->
-  <div id="menu-screen" class="overlay-screen menu-with-cover hidden" data-map="arena">
-    <div id="menu-cover-bg" class="cover-art-backdrop menu-cover" aria-hidden="true"></div>
-    <button id="btn-toggle-menu-cover" class="cover-toggle-btn" type="button" title="在卷首插画与实时 3D 山水间切换">实景窥境</button>
-    <div class="menu-layout">
-      <div class="menu-hero glass-card">
-        <div class="menu-head-bar">
-          <div>
-            <div class="title-seal-row">
-              <h1 class="hero-title">墨影先锋</h1>
-              <span class="seal-stamp large">墨影</span>
-            </div>
-            <p class="hero-sub">VANGUARD ZERO · 六兵七兽三首领 · 第一/第三人称双视角</p>
-          </div>
-          <div class="menu-best-pill">
-            <span>最高战绩</span>
-            <strong id="best-score-val" class="accent">0</strong>
-          </div>
-        </div>
-
-        <div class="section-label">择一境山水</div>
+  <main id="menu-screen" class="overlay-screen paper-scene hidden" aria-label="战局准备">
+    <div class="autumn" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
+    <div class="scroll-layout">
+      <header class="masthead">
+        <div class="wordmark"><h1>墨影先锋</h1><span aria-hidden="true">墨影</span></div>
+        <div class="latin-title">VANGUARD ZERO</div>
+      </header>
+      <section aria-labelledby="map-label">
+        <div class="scroll-label"><h2 id="map-label">战境</h2><span id="map-note"></span></div>
         <div id="map-selector" class="map-grid"></div>
-
-        <div class="section-label">阵法模式</div>
-        <div id="mode-selector" class="mode-grid compact"></div>
-
-        <div class="section-label">锋芒难度</div>
-        <div id="diff-selector" class="diff-grid compact"></div>
-
-        <div id="menu-selection-summary" class="menu-selection-summary"></div>
-
-        <div class="menu-footer">
-          <div class="menu-actions">
-            <div class="menu-primary-row">
-              <button id="btn-play" class="btn-primary">挥毫入阵</button>
-              <button id="btn-open-mp" class="btn-accent mp-entry-btn">结伴联机</button>
-            </div>
-            <div id="continue-row" class="continue-row hidden">
-              <button id="btn-continue" class="btn-accent hidden">续写残卷 · 继续上次进度</button>
-              <button id="btn-discard-save" class="btn-ghost discard-save-btn" title="放弃当前残卷进度">放弃</button>
-            </div>
-            <div class="menu-sub-actions four-col">
-              <button id="btn-armory" class="btn-secondary">兵器谱 (14)</button>
-              <button id="btn-open-achievements" class="btn-secondary">成就涂装 (0/42)</button>
-              <button id="btn-open-settings" class="btn-secondary">画质 / 触控</button>
-              <button id="btn-open-leaderboard" class="btn-secondary">风云榜</button>
-            </div>
-          </div>
+      </section>
+      <section aria-labelledby="mode-label">
+        <div class="scroll-label"><h2 id="mode-label">玩法</h2><span id="mode-note" aria-live="polite"></span></div>
+        <div id="mode-selector" class="mode-grid"></div>
+      </section>
+      <section aria-labelledby="diff-label">
+        <div class="scroll-label"><h2 id="diff-label">难度</h2><span id="diff-note"></span></div>
+        <div id="diff-selector" class="diff-grid"></div>
+      </section>
+      <div class="entry">
+        <div class="battle-actions">
+          <button id="btn-play" class="ink-play" data-wait disabled><span id="loading-bar-fill"></span><b id="play-text">正在准备</b><i data-icon="go"></i></button>
+          <button id="btn-open-mp" class="ink-link" data-wait disabled><i data-icon="party"></i>结伴联机</button>
+        </div>
+        <div id="continue-row" class="hidden">
+          <button id="btn-continue" data-wait disabled></button>
+          <button id="btn-discard-save" data-wait disabled>放弃</button>
         </div>
       </div>
+      <nav class="ink-nav" aria-label="游戏功能">
+        <button id="btn-armory" data-wait disabled><i data-icon="armory"></i>兵器谱</button>
+        <button id="btn-open-achievements" data-wait disabled><i data-icon="medal"></i>成就<span id="achievement-count"></span></button>
+        <button id="btn-open-leaderboard" data-wait disabled><i data-icon="trophy"></i>风云榜</button>
+        <button id="btn-open-settings" data-wait disabled><i data-icon="settings"></i>设置</button>
+      </nav>
     </div>
-  </div>
+    <aside class="menu-tools">
+      <button id="btn-toggle-menu-cover" data-wait disabled>实景预览</button>
+      <span class="ink-record"><i data-icon="trophy"></i>最高战功 <strong id="best-score-val">0</strong></span>
+      <button id="btn-sound" aria-label="静音" title="静音"><i data-icon="audio"></i></button>
+      <button id="btn-fullscreen" aria-label="全屏" title="全屏"><i data-icon="expand"></i></button>
+    </aside>
+  </main>
+  <dialog id="replace-run" class="ink-dialog">
+    <form method="dialog" class="glass-card">
+      <h2>放弃上局进度？</h2>
+      <p id="save-warning"></p>
+      <div><button class="btn-secondary" value="cancel" autofocus>保留进度</button><button class="btn-primary" value="discard">确认放弃</button></div>
+    </form>
+  </dialog>
+  <div id="start-status" role="status" class="hidden"></div>
+  <script>
+    window.showBootError = (message) => {
+      document.getElementById("menu-screen").classList.add("hidden");
+      document.getElementById("loading-screen").classList.remove("hidden");
+      document.getElementById("loading-status").textContent = message;
+      document.getElementById("reload-page").classList.remove("hidden");
+    };
+    if (location.protocol === "file:" && !window.__standalone) {
+      showBootError("源码目录需要通过本地服务器访问。也可以直接打开单文件试玩版。");
+    }
+  </script>
 
   <!-- 3. 波间工坊淬炼商店 -->
   <div id="shop-screen" class="overlay-screen hidden">
@@ -146,6 +153,18 @@
               <option value="qinglv">千里江山 (极彩石青石绿 · 金碧重彩)</option>
               <option value="yeimo">夜墨流金 (深邃花青墨夜 · 炽烈朱砂鎏金)</option>
               <option value="performance">素墨极速 (关闭抗锯齿与阴影 · 极限帧率)</option>
+            </select>
+          </div>
+          <div class="setting-row inline-check">
+            <label for="painted-sky">画境远景与光影（山岚、日月、飞鸟）</label>
+            <input type="checkbox" id="painted-sky" checked>
+          </div>
+          <div class="setting-row">
+            <label for="scene-scale">三维渲染分辨率（界面保持清晰）</label>
+            <select id="scene-scale">
+              <option value="1">100% · 细节优先</option>
+              <option value="0.75">75% · 均衡</option>
+              <option value="0.5">50% · 减轻显卡负载</option>
             </select>
           </div>
           <div class="setting-row">
@@ -461,6 +480,8 @@
 
   <!-- 7. 实战水墨战术 HUD -->
   <div id="hud" class="hidden">
+    <div id="target-focus" class="hidden"><div><b></b><span></span></div><em><i></i></em></div>
+
     <div class="hud-top">
       <div class="hud-pill">
         <span class="seal-mini">战</span>
@@ -477,7 +498,7 @@
         <span class="divider">|</span>
         <span>斩获 <strong id="kills-val">0</strong></span>
         <span class="divider">|</span>
-        <span id="fps-val" class="fps-tag">60 FPS</span>
+        <span id="fps-val" class="fps-tag">— FPS</span>
       </div>
     </div>
 
@@ -504,7 +525,7 @@
 
     <div class="radar-wrap">
       <canvas id="radar-canvas" width="144" height="144"></canvas>
-      <div class="radar-tag">墨盘罗盘</div>
+      <div class="radar-tag">方位</div>
     </div>
 
     <!-- 联机实时战功榜、2D 锐利名牌层与复生倒计时横幅 -->
@@ -599,12 +620,12 @@
       <div id="blessing-hud-strip" class="blessing-hud-strip hidden"></div>
       <div id="invuln-tag" class="invuln-tag hidden">护体罡气无敌 · 3.0s</div>
       <div class="stat-bar-row">
-        <span class="stat-label shield">罡气 SHD</span>
+        <span class="stat-label shield">罡气</span>
         <div class="bar-track"><div id="shield-fill" class="bar-fill shield"></div></div>
         <span id="shield-text" class="stat-num">100/100</span>
       </div>
       <div class="stat-bar-row">
-        <span class="stat-label hp">护甲 HP</span>
+        <span class="stat-label hp">护甲</span>
         <div class="bar-track"><div id="hp-fill" class="bar-fill hp"></div></div>
         <span id="hp-text" class="stat-num">100/100</span>
       </div>
@@ -634,7 +655,7 @@
         <div id="slot-6" class="w-slot"><kbd>6</kbd> 连弩</div>
       </div>
       <div id="weapon-name" class="weapon-name">墨锋 · 青瓷机关连铳</div>
-      <div class="ammo-readout">
+      <div id="ammo-ticks"></div><div class="ammo-readout">
         <span id="ammo-cur" class="ammo-cur">32</span>
         <span id="ammo-res" class="ammo-res">/ 160</span>
       </div>
@@ -708,6 +729,6 @@
   </div>
 
   <script src="./vendor/peerjs.min.js"></script>
-  <script type="module" src="./src/main.js"></script>
+  <script type="module" src="./src/main.js" onerror="showBootError('游戏模块加载失败，请检查网络后重试。')"></script>
 </body>
 </html>

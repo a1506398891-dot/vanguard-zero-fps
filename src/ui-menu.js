@@ -1,6 +1,6 @@
+import { Lobby } from "./lobby.js";
 import {
   MAPS,
-  GAME_MODES,
   WEATHERS,
   WEAPON_SKINS,
   DIFFICULTIES,
@@ -10,7 +10,6 @@ import {
   saveSettings,
   loadLeaderboard,
   clearLeaderboard,
-  loadRunProgress,
   exportSaveBundle,
   importSaveBundle,
 } from "./config.js";
@@ -24,6 +23,7 @@ import { ACHIEVEMENT_DEFS } from "./achievements.js";
 export class MenuUIController {
   constructor(game) {
     this.game = game;
+    this.lobby = new Lobby(game);
     this.prevMode = "menu";
     this.rebindingAction = null;
   }
@@ -32,6 +32,7 @@ export class MenuUIController {
   setMode(newMode) {
     const g = this.game;
     g.mode = newMode;
+    document.querySelector(".hud-bottom-right").classList.remove("pick-slot");
     if (newMode !== "playing" && document.pointerLockElement) {
       g._hadPointerLock = false;
       document.exitPointerLock?.();
@@ -198,6 +199,7 @@ export class MenuUIController {
   applyAllSettings() {
     const g = this.game;
     const s = g.settings;
+    g.pipeline.sceneScale = [0.5,0.75,1].includes(s.sceneScale) ? s.sceneScale : 1;
     g.pipeline.applyPreset(s.renderPreset);
     g.pipeline.setOutlineScale(s.outlineScale ?? 0.75);
     g.pipeline.settings.bloomStrength = s.bloomStrength;
@@ -248,6 +250,7 @@ export class MenuUIController {
     };
     setVal("render-preset", s.renderPreset);
     setVal("outline-scale", String(s.outlineScale ?? 0.75));
+    setVal("scene-scale", String(g.pipeline.sceneScale));
     setVal("slider-outline", s.outlineStrength ?? 0.68);
     setVal("slider-paper", s.paperStrength ?? 0.11);
     setVal("slider-vibrance", s.vibrance ?? 1.16);
@@ -267,6 +270,8 @@ export class MenuUIController {
       const el = document.getElementById(id);
       if (el) el.checked = Boolean(v);
     };
+    setChk("painted-sky", s.paintedSky !== false);
+    g.pipeline.setLandscape(s.paintedSky !== false);
     setChk("toggle-slowmo", s.slowMoEnabled);
     setChk("toggle-music", s.musicEnabled !== false);
     setChk("toggle-colorblind", s.colorblindMode);
@@ -314,118 +319,7 @@ export class MenuUIController {
 
   /** 刷新主菜单的三境山水地图卡、三档难度、残卷续战按钮与最高战绩 */
   refreshMenuCards() {
-    const g = this.game;
-
-    // 1. 地图选择卡片（精简仅保留短境名，突出左侧紧凑精致与右侧完整插画！）
-    const menuEl = document.getElementById("menu-screen");
-    if (menuEl) menuEl.dataset.map = g.activeMapId;
-    const mapWrap = document.getElementById("map-selector");
-    if (mapWrap) {
-      mapWrap.innerHTML = "";
-      for (const m of Object.values(MAPS)) {
-        const shortName = m.name.split(" · ")[0];
-        const card = document.createElement("button");
-        card.className = `map-card ${g.activeMapId === m.id ? "active" : ""}`;
-        card.dataset.mapId = m.id;
-        card.title = `${m.name} — ${m.subtitle}`;
-        card.innerHTML = `
-          <img src="${m.thumbUrl}" alt="${m.name}" onerror="this.style.opacity='0.15'" />
-          <div class="map-card-info">
-            <strong>${shortName}</strong>
-          </div>
-        `;
-        card.addEventListener("click", async () => {
-          if (g.activeMapId === m.id) return;
-          g.settings.selectedMap = m.id;
-          saveSettings(g.settings);
-          mapWrap.querySelectorAll(".map-card").forEach((c) => c.classList.remove("active"));
-          card.classList.add("active");
-          if (menuEl) menuEl.dataset.map = m.id;
-          await g.loadAndActivateMap(m.id);
-        });
-        mapWrap.appendChild(card);
-      }
-    }
-
-    const updateSelectionSummary = () => {
-      const sumEl = document.getElementById("menu-selection-summary");
-      if (!sumEl) return;
-      const gm = GAME_MODES[g.activeModeId] || GAME_MODES.endless;
-      const df = DIFFICULTIES[g.activeDifficultyId] || DIFFICULTIES.elite;
-      sumEl.innerHTML = `<span class="sum-pill">${gm.name}</span><span>${gm.desc}</span><span class="sum-sep">·</span><strong>${df.name}</strong><span class="muted">${df.desc}</span>`;
-    };
-
-    // 2. 关卡目标模式紧凑胶囊选择
-    const modeWrap = document.getElementById("mode-selector");
-    if (modeWrap) {
-      modeWrap.innerHTML = "";
-      for (const gm of Object.values(GAME_MODES)) {
-        const btn = document.createElement("button");
-        btn.className = `mode-btn ${g.activeModeId === gm.id ? "active" : ""}`;
-        btn.dataset.modeId = gm.id;
-        btn.title = gm.desc;
-        btn.innerHTML = `<strong>${gm.name}</strong><span class="mode-tag">${gm.badge}</span>`;
-        btn.addEventListener("click", () => {
-          g.activeModeId = gm.id;
-          g.settings.selectedMode = gm.id;
-          saveSettings(g.settings);
-          modeWrap.querySelectorAll(".mode-btn").forEach((b) => b.classList.remove("active"));
-          btn.classList.add("active");
-          updateSelectionSummary();
-        });
-        modeWrap.appendChild(btn);
-      }
-    }
-
-    // 3. 难度紧凑胶囊选择
-    const diffWrap = document.getElementById("diff-selector");
-    if (diffWrap) {
-      diffWrap.innerHTML = "";
-      for (const d of Object.values(DIFFICULTIES)) {
-        const btn = document.createElement("button");
-        btn.className = `diff-btn ${g.activeDifficultyId === d.id ? "active" : ""}`;
-        btn.dataset.diffId = d.id;
-        btn.title = d.desc;
-        btn.innerHTML = `<strong>${d.name}</strong>`;
-        btn.addEventListener("click", () => {
-          g.activeDifficultyId = d.id;
-          g.settings.selectedDifficulty = d.id;
-          saveSettings(g.settings);
-          diffWrap.querySelectorAll(".diff-btn").forEach((b) => b.classList.remove("active"));
-          btn.classList.add("active");
-          updateSelectionSummary();
-        });
-        diffWrap.appendChild(btn);
-      }
-    }
-    updateSelectionSummary();
-
-    // 4. 检测是否有未完成进度存档（支持一键续战或主动放弃，进靶场练枪永不丢档）
-    const saved = loadRunProgress();
-    const contRow = document.getElementById("continue-row");
-    const btnCont = document.getElementById("btn-continue");
-    if (btnCont) {
-      if (saved && saved.wave >= 1) {
-        const mapName = MAPS[saved.mapId]?.name || "云海墨山";
-        const diffName = DIFFICULTIES[saved.difficultyId]?.name || "剑影争锋";
-        const modeName = GAME_MODES[saved.modeId]?.name || "无尽演武";
-        contRow?.classList.remove("hidden");
-        btnCont.classList.remove("hidden");
-        btnCont.textContent = `续写残卷（${modeName} · ${mapName.split(" · ")[0]} · ${diffName} · 第 ${saved.wave + 1} 波）`;
-      } else {
-        contRow?.classList.add("hidden");
-        btnCont.classList.add("hidden");
-      }
-    }
-
-    const lb = loadLeaderboard();
-    const best = lb.length > 0 ? lb[0].score : Number(localStorage.getItem("vz_best_score") || "0");
-    const el = document.getElementById("best-score-val");
-    if (el) el.textContent = best.toLocaleString();
-    const achBtn = document.getElementById("btn-open-achievements");
-    if (achBtn && g.achievements) {
-      achBtn.textContent = `成就涂装 (${g.achievements.getUnlockedCount()}/${ACHIEVEMENT_DEFS.length})`;
-    }
+    this.lobby.refresh();
   }
 
   renderLeaderboardTable() {
@@ -479,7 +373,7 @@ export class MenuUIController {
   bindUI() {
     const g = this.game;
 
-    document.getElementById("btn-play").addEventListener("click", () => g.startNewMatch());
+    document.getElementById("btn-play").addEventListener("click", () => this.lobby.launch(false));
     document.getElementById("btn-open-mp")?.addEventListener("click", () => g.mp?.openLobby());
     document.getElementById("btn-close-mp")?.addEventListener("click", () => {
       if (g.mp?.active && !g.mp.inMatch) g.mp.leaveRoom();
@@ -524,13 +418,13 @@ export class MenuUIController {
     });
     document.getElementById("btn-mp-start")?.addEventListener("click", () => g.mp?.hostStartMatch());
     document.getElementById("btn-mp-leave")?.addEventListener("click", () => g.mp?.leaveRoom());
-    document.getElementById("btn-continue").addEventListener("click", () => g.continueSavedMatch());
-    document.getElementById("btn-discard-save")?.addEventListener("click", () => g.discardSavedRun());
+    document.getElementById("btn-continue").addEventListener("click", () => this.lobby.launch(true));
+    document.getElementById("btn-discard-save")?.addEventListener("click", () => this.lobby.confirmDiscard());
     document.getElementById("btn-toggle-menu-cover")?.addEventListener("click", (e) => {
       const menu = document.getElementById("menu-screen");
       if (!menu) return;
       const show3d = menu.classList.toggle("preview-3d");
-      e.target.textContent = show3d ? "返回卷首插画" : "实景窥境";
+      e.target.textContent = show3d ? "返回插画" : "实景预览";
       if (show3d) g.loop?.requestBackgroundRender?.(true);
     });
     document.getElementById("btn-armory").addEventListener("click", () => this.openArmory());
@@ -571,7 +465,7 @@ export class MenuUIController {
     });
 
     document.getElementById("btn-resume").addEventListener("click", () => g.resumePlay());
-    document.getElementById("btn-restart").addEventListener("click", () => g.startNewMatch());
+    document.getElementById("btn-restart").addEventListener("click", () => this.lobby.launch(false));
     document.getElementById("btn-back-menu").addEventListener("click", () => {
       if (g.mp?.active) g.mp.leaveRoom();
       g.modes?.deactivate?.();
@@ -579,7 +473,7 @@ export class MenuUIController {
       this.setMode("menu");
     });
 
-    document.getElementById("btn-retry").addEventListener("click", () => g.startNewMatch());
+    document.getElementById("btn-retry").addEventListener("click", () => this.lobby.launch(false));
     document.getElementById("btn-over-menu").addEventListener("click", () => {
       if (g.mp?.active) g.mp.leaveRoom();
       g.modes?.deactivate?.();
@@ -668,6 +562,18 @@ export class MenuUIController {
       g.settings.crosshairColor = e.target.value;
       saveSettings(g.settings);
       this.applyAllSettings();
+    });
+    document.getElementById("scene-scale").addEventListener("change", e => {
+      g.pipeline.sceneScale = g.settings.sceneScale = Number(e.target.value);
+      g.pipeline.onResize();
+      g.loop.requestBackgroundRender(this.prevMode === "menu");
+      saveSettings(g.settings);
+    });
+    document.getElementById("painted-sky").addEventListener("change", e => {
+      g.settings.paintedSky = e.target.checked;
+      saveSettings(g.settings);
+      g.pipeline.setLandscape(e.target.checked);
+      g.loop.requestBackgroundRender(this.prevMode === "menu");
     });
     document.getElementById("toggle-slowmo").addEventListener("change", (e) => {
       g.settings.slowMoEnabled = e.target.checked;
@@ -766,12 +672,20 @@ export class MenuUIController {
       ["slot-5", "modao"],
       ["slot-6", "crossbow"],
     ];
+    const panel = document.querySelector(".hud-bottom-right");
+    panel.addEventListener("pointerdown", e => {
+      if (g.mode !== "playing" || e.target.closest(".w-slot")) return;
+      if (!matchMedia("(max-width:900px), (max-height:600px)").matches) return;
+      e.preventDefault();
+      panel.classList.toggle("pick-slot");
+    });
     for (const [elId, wId] of slotMap) {
       document.getElementById(elId)?.addEventListener("pointerdown", (e) => {
         if (g.mode !== "playing") return;
         e.preventDefault();
         e.stopPropagation();
         g.weapons?.switchWeapon(wId);
+        panel.classList.remove("pick-slot");
         g.tutorial?.onWeaponSwitched();
       });
     }
@@ -846,6 +760,7 @@ export class MenuUIController {
         g.weapons.startReload();
       } else if (e.code === km.mute) {
         const muted = g.sound.toggleMute();
+        this.lobby.syncAudio();
         g.hud.pushFeed(muted ? "音频已静音" : "音频已恢复", "#b88228");
       } else if (g.mp?.isActive()) {
         if (e.code === "KeyZ") g.mp.sendQuickCallout(0);

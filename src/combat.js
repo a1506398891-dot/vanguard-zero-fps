@@ -98,6 +98,7 @@ export class CombatSystem {
       return {
         dist: eHits[0].distance,
         targetName: eHits[0].enemy.spec.name,
+        enemy: eHits[0].enemy,
         isCritAim: eHits[0].isCrit,
       };
     }

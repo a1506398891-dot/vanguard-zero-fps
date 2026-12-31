@@ -12,12 +12,14 @@ export class GameLoop {
     this.slowMoTimer = 0;
     this.slowMoScale = 1.0;
     this.lastScopeBlend = 0;
+    this._focus = null;
+    this._aimCheckAccum = .04;
+    this._aimState = 0;
     this._running = false;
     this._bgDirty = true;
     this._bgResetCamera = true;
     this.worldRenderCount = 0;
-    this._aimCheckAccum = 0;
-    this._aimState = 0;
+
 
     window.addEventListener("resize", () => this.requestBackgroundRender(this.game.mode === "menu"));
     if (this.game.pipeline) {
@@ -42,6 +44,9 @@ export class GameLoop {
     this.slowMoTimer = 0;
     this.slowMoScale = 1.0;
     this.lastScopeBlend = 0;
+    this._focus = null;
+    this._aimCheckAccum = .04;
+    this._aimState = 0;
   }
 
   resetSlowMo() {
@@ -58,7 +63,8 @@ export class GameLoop {
   _tick() {
     requestAnimationFrame(() => this._tick());
     const g = this.game;
-    const realDt = Math.min(this.clock.getDelta(), 0.05);
+    const frameTime = this.clock.getDelta();
+    const realDt = Math.min(frameTime, 0.05);
 
     if (g.mode === "playing") {
       // 击杀慢动作时间缩放平滑过渡（保持玩家视角流畅，减缓世界弹道/爆炸/机关倒飞）
@@ -100,12 +106,14 @@ export class GameLoop {
       let scopeRangeInfo = null;
       if (scopeBlend > 0.12) {
         scopeRangeInfo = g.combat.sampleScopeRange(g.player.getEyePosition(), g.player.getLookDirection());
+        this._focus = scopeRangeInfo;
         this._aimState = scopeRangeInfo?.targetName ? (scopeRangeInfo.isCritAim ? 2 : 1) : 0;
       } else {
         this._aimCheckAccum += realDt;
         if (this._aimCheckAccum >= 0.033) {
           this._aimCheckAccum = 0;
           const info = g.combat.sampleScopeRange(g.player.getEyePosition(), g.player.getLookDirection());
+          this._focus = info;
           this._aimState = info?.targetName ? (info.isCritAim ? 2 : 1) : 0;
         }
       }
@@ -165,10 +173,13 @@ export class GameLoop {
         blessings: g.blessings || {},
         styleRank: styleBuffs,
         aimState: this._aimState,
+        focus: this._focus,
+        frameTime,
       });
 
       const hpRatio = g.player.health / Math.max(1, g.player.maxHealth);
       const lowHpBlend = hpRatio < 0.45 ? THREE.MathUtils.clamp((0.45 - hpRatio) / 0.45, 0, 1) : 0;
+      if (g.pipeline.landscape.scene.visible) g.pipeline.landscape.details.groundEnemies(g.enemies.enemies);
       g.pipeline.render(realDt, this.elapsed, scopeBlend, g.player.isSprinting, slowMoBlend, lowHpBlend);
       this.worldRenderCount++;
       g.pipeline.weaponPass.enabled = true;
@@ -194,8 +205,10 @@ export class GameLoop {
         if (this._bgResetCamera && isMenuLike) {
           this._bgResetCamera = false;
           // 定格黄金山水画卷机位（正面远眺宋风主阁与层峦，零空转且三境构图一眼可辨）
-          g.pipeline.camera.position.set(14.5, 9.2, 20.5);
-          g.pipeline.camera.lookAt(0, 3.6, 0);
+          const camera = g.pipeline.camera;
+          camera.position.set(11, 7.2, 21.5);
+          camera.lookAt(0, 6.5, 0);
+          if (camera.aspect > 1.1) camera.rotateY(Math.atan(camera.aspect * .32));
         }
         const prevWp = g.pipeline.weaponPass.enabled;
         if (isMenuLike) g.pipeline.weaponPass.enabled = false;

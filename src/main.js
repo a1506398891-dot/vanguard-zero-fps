@@ -1,3 +1,4 @@
+import { shadePaving } from "./courtyard.js";
 import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { DRACOLoader } from "three/addons/loaders/DRACOLoader.js";
@@ -116,9 +117,11 @@ class VanguardZeroGame {
 
   async _boot() {
     const loadText = document.getElementById("loading-status");
-    const loadBar = document.getElementById("loading-bar-fill");
+    this.ui.refreshMenuCards();
+    document.getElementById("loading-screen").classList.add("hidden");
+    document.getElementById("menu-screen").classList.remove("hidden");
     const setProgress = (pct, msg) => {
-      if (loadBar) loadBar.style.width = `${pct}%`;
+      this.ui.lobby.setProgress(pct);
       if (loadText) loadText.textContent = msg;
     };
 
@@ -176,7 +179,7 @@ class VanguardZeroGame {
         }
       });
 
-      await Promise.all([hdriPromise, mapPreloadPromise, ...workers]);
+      await Promise.all([hdriPromise, this.pipeline.landscape.loaded, mapPreloadPromise, ...workers]);
       // 可选资产失败回退补齐（确保并行完毕后核心引用已就绪）
       if (!this.models.shotgun) this.models.shotgun = this.models.rifle;
       if (!this.models.rocket) this.models.rocket = this.models.railgun;
@@ -194,11 +197,13 @@ class VanguardZeroGame {
       this._prewarmShaders();
       this.bootLoadMs = Math.round(performance.now() - bootStart);
 
-      setProgress(100, `装载完成（${(this.bootLoadMs / 1000).toFixed(2)}s）`);
       setTimeout(() => {
+        this.activeMapId = this.settings.selectedMap || "arena";
         document.getElementById("loading-screen").classList.add("hidden");
         this.ui.refreshMenuCards();
         this.setMode("menu");
+        setProgress(100, "装载完成");
+        if (this.activeMapId !== initMap.id) this.ui.lobby.changeMap(MAPS[this.activeMapId] || MAPS.arena);
         this.loop.requestBackgroundRender(true);
         this.mp?.checkUrlInvite();
       }, 180);
@@ -206,7 +211,7 @@ class VanguardZeroGame {
       this.loop.start();
     } catch (err) {
       console.error("Boot failed:", err);
-      setProgress(100, `资源加载失败: ${err.message}`);
+      window.showBootError(`资源加载失败 · ${err.message}`);
     }
   }
 
@@ -219,11 +224,11 @@ class VanguardZeroGame {
       p = Promise.all([fetch(cfg.collidersUrl), this.loader.loadAsync(cfg.modelUrl)]).then(async ([colResp, gltf]) => {
         const colliders = await colResp.json();
         const merged = this._mergeStaticGroupByMaterial(gltf.scene);
+        shadePaving(merged, colliders, this.pipeline.inkPass.uniforms.uPainted);
         const loaded = { mesh: merged, colliders };
         this.mapCache.set(cfg.id, loaded);
-        this.mapLoadPromises.delete(cfg.id);
         return loaded;
-      });
+      }).finally(() => this.mapLoadPromises.delete(cfg.id));
       this.mapLoadPromises.set(cfg.id, p);
     }
     entry = await p;
@@ -250,12 +255,13 @@ class VanguardZeroGame {
     }
 
     const theme = { ...(cfg.fallbackTheme || {}), ...(this.colliders.theme || {}) };
-    this.pipeline.applyMapTheme(theme);
+    this.pipeline.applyMapTheme(theme, cfg.id);
     const dustCol = theme.dust_color || (theme.night_mode > 0.3 ? "#cad8e8" : "#28323e");
     this.particles.setDustColor(dustCol);
 
     const skyUrl = this.colliders.sky ? `./assets/env/${this.colliders.sky}` : cfg.skyUrl;
     await this.pipeline.loadBlenderHDRI(skyUrl);
+    if (this.activeMapId !== cfg.id) return;
     if (this.armory) this.armory.setEnvironment(this.pipeline.envTexture);
 
     // 同步当前山水境天时氛围与细雨地面倒影
@@ -671,5 +677,10 @@ class VanguardZeroGame {
 }
 
 window.addEventListener("DOMContentLoaded", () => {
-  window.__vanguardGame = new VanguardZeroGame();
+  try {
+    window.__vanguardGame = new VanguardZeroGame();
+  } catch (err) {
+    console.error(err);
+    window.showBootError("无法启动 3D 画面，请启用浏览器硬件加速并确认支持 WebGL 2。");
+  }
 });

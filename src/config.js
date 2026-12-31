@@ -10,7 +10,7 @@ export const MAPS = {
     modelUrl: "./assets/models/arena_map.glb",
     collidersUrl: "./assets/models/arena_colliders.json",
     skyUrl: "./assets/env/arena_sky.hdr",
-    thumbUrl: "./assets/renders/showcase_arena.webp",
+    thumbUrl: "./assets/renders/view_arena.webp",
     fallbackTheme: {
       fog_color: "#ddd6c6",
       fog_density: 0.0044,
@@ -31,7 +31,7 @@ export const MAPS = {
     modelUrl: "./assets/models/map_foundry.glb",
     collidersUrl: "./assets/models/map_foundry_colliders.json",
     skyUrl: "./assets/env/sky_foundry.hdr",
-    thumbUrl: "./assets/renders/showcase_foundry.webp",
+    thumbUrl: "./assets/renders/view_foundry.webp",
     fallbackTheme: {
       fog_color: "#e6b482",
       fog_density: 0.0050,
@@ -52,7 +52,7 @@ export const MAPS = {
     modelUrl: "./assets/models/map_skyport.glb",
     collidersUrl: "./assets/models/map_skyport_colliders.json",
     skyUrl: "./assets/env/sky_skyport.hdr",
-    thumbUrl: "./assets/renders/showcase_skyport.webp",
+    thumbUrl: "./assets/renders/view_skyport.webp",
     fallbackTheme: {
       fog_color: "#18304d",
       fog_density: 0.0048,
@@ -310,6 +310,8 @@ export const BLESSINGS = [
 ];
 
 export const DEFAULT_SETTINGS = {
+  paintedSky: true,
+  sceneScale: 1,
   renderPreset: "shuimo",
   outlineScale: 0.75, // 世界勾线缓冲（前景兵器恒定 1.0× 精描；0.75× 兼得无锯齿工笔与 200+ FPS）
   outlineStrength: 0.68, // 工笔铁线勾勒浓淡（0.0 ~ 1.4）
