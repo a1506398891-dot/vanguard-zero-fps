@@ -138,25 +138,20 @@ function makeLanterns() {
   const geo = new THREE.BufferGeometry();
   geo.setAttribute("position",new THREE.Float32BufferAttribute(glows,3));
   const halo = new THREE.Points(geo,new THREE.ShaderMaterial({
-    uniforms:{ height:{value:768}, strength:{value:1}, time:{value:0} },
+    uniforms:{ height:{value:768}, strength:{value:1} },
     transparent:true, depthWrite:false, blending:THREE.AdditiveBlending,
     vertexShader:`
       uniform float height;
-      uniform float time;
-      varying float vPulse;
       void main(){
-        float ph = position.x * .37 + position.z * .53;
-        vPulse = .84 + .16 * sin(time * 2.4 + ph) * cos(time * 1.15 - ph * .68);
         vec4 eye=modelViewMatrix*vec4(position,1.);
-        gl_PointSize=min(240.,height*projectionMatrix[1][1]*2.1*(.93+.09*vPulse)/max(-eye.z,1.));
+        gl_PointSize=min(240.,height*projectionMatrix[1][1]*2.1/max(-eye.z,1.));
         gl_Position=projectionMatrix*eye;
       }`,
     fragmentShader:`
       uniform float strength;
-      varying float vPulse;
       void main(){
         vec2 p=gl_PointCoord-.5;
-        gl_FragColor=vec4(1.,.26,.042,exp(-dot(p,p)*19.)*strength*vPulse);
+        gl_FragColor=vec4(1.,.24,.034,exp(-dot(p,p)*19.)*strength);
       }`
   }));
   row.add(halo);
@@ -203,6 +198,7 @@ export class CourtyardDetails {
     if(count) this.shadow.instanceMatrix.needsUpdate=true;
   }
   setMap(id) {
+    this.lanterns.row.visible=id!=="gate";
     this.embers.visible=id==="foundry";
     this.lanterns.row.scale.setScalar(id==="foundry" ? .949 : 1);
     this.lanterns.halo.material.uniforms.strength.value=id==="skyport" ? .54 : .14;
@@ -211,6 +207,5 @@ export class CourtyardDetails {
     this.embers.material.uniforms.t.value=time;
     this.embers.material.uniforms.pixelHeight.value=height;
     this.lanterns.halo.material.uniforms.height.value=height;
-    this.lanterns.halo.material.uniforms.time.value=time;
   }
 }

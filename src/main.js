@@ -1,6 +1,8 @@
 import { shadePaving } from "./courtyard.js";
 import { addJoinery } from "./pavilion.js";
 import * as THREE from "three";
+import { buildGate } from "./gate.js";
+import { buildDragon } from "./dragon.js";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { DRACOLoader } from "three/addons/loaders/DRACOLoader.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
@@ -220,6 +222,12 @@ class VanguardZeroGame {
   async _preloadMapEntry(cfg) {
     let entry = this.mapCache.get(cfg.id);
     if (entry) return { entry, newlyLoaded: false };
+    if (cfg.id === "gate") {
+      const loaded=buildGate();
+      shadePaving(loaded.mesh,loaded.colliders,this.pipeline.inkPass.uniforms.uPainted);
+      this.mapCache.set(cfg.id,loaded);
+      return {entry:loaded,newlyLoaded:true};
+    }
     let p = this.mapLoadPromises.get(cfg.id);
     if (!p) {
       p = Promise.all([fetch(cfg.collidersUrl), this.loader.loadAsync(cfg.modelUrl)]).then(async ([colResp, gltf]) => {
@@ -391,7 +399,7 @@ class VanguardZeroGame {
   /** 预编译全部模型、武器与粒子池着色器，消除首帧射击/刷怪卡顿 */
   _prewarmShaders() {
     const tempNodes = [];
-    for (const key of ["drone", "mech", "crawler", "sniper", "boss", "xuanwu", "zhuque", "player_hero"]) {
+    for (const key of ["drone", "mech", "crawler", "sniper", "boss", "xuanwu", "zhuque", "qinglong", "player_hero"]) {
       const tpl = this.enemies?.templates?.[key] || this.models[key];
       if (tpl) {
         const c = tpl.clone(true);
@@ -420,7 +428,6 @@ class VanguardZeroGame {
       this.particles.rocketPool[0],
       this.particles.slashPool[0],
       this.particles.arrowPool[0],
-      this.particles.fireZonePool[0]?.grp,
       this.enemies.projPool[0],
       this.enemies.pickupPools.medkit[0],
       this.enemies.pickupPools.ammo[0],
@@ -515,7 +522,9 @@ class VanguardZeroGame {
     this.pipeline.registerOutlineSkip(this.particles.vfxGroup);
     this.pipeline.registerOutlineSkip(this.weapons.muzzleGroup);
 
+    this.models.qinglong = buildDragon();
     this.enemies = new EnemyManager(this.pipeline.worldScene, this.colliders, this.sound, this.particles, {
+      qinglong: this.models.qinglong,
       drone: this._mergeArticulatedModel(this.models.drone),
       mech: this._mergeArticulatedModel(this.models.mech),
       crawler: this._mergeArticulatedModel(this.models.crawler),

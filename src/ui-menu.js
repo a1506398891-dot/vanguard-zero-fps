@@ -1,6 +1,6 @@
 import { Lobby } from "./lobby.js";
 import {
-  MAPS,
+  MAPS, GAME_MODES,
   WEATHERS,
   WEAPON_SKINS,
   DIFFICULTIES,
@@ -81,7 +81,7 @@ export class MenuUIController {
       });
       listWrap.appendChild(btn);
     });
-    const first = g.armory.showModel("player_hero");
+    const first = g.armory.showModel("qinglong");
     this.updateArmoryInfo(first);
   }
 
@@ -128,7 +128,7 @@ export class MenuUIController {
     this.setMode("achievements");
   }
 
-  /** 渲染 4 款武器丹青皮肤卡片与 30 项国风战功成就墙 */
+  /** 渲染 4 款武器丹青皮肤卡片与 44 项国风战功成就墙 */
   renderAchievementsScreen() {
     const g = this.game;
     const unlockedSet = new Set(g.achievements.profile.unlocked);
@@ -175,7 +175,7 @@ export class MenuUIController {
       }
     }
 
-    // 2. 30 项成就篆印网格
+    // 2. 44 项成就篆印网格
     const grid = document.getElementById("achievements-grid");
     if (grid) {
       grid.innerHTML = "";
@@ -318,7 +318,7 @@ export class MenuUIController {
     }
   }
 
-  /** 刷新主菜单的三境山水地图卡、三档难度、残卷续战按钮与最高战绩 */
+  /** 刷新主菜单的四境山水地图卡、三档难度、残卷续战按钮与最高战绩 */
   refreshMenuCards() {
     this.lobby.refresh();
   }
@@ -339,7 +339,7 @@ export class MenuUIController {
         <td><strong>${r.score.toLocaleString()}</strong></td>
         <td>${MAPS[r.mapId]?.name || r.mapId}</td>
         <td>${DIFFICULTIES[r.difficultyId]?.name || r.difficultyId}</td>
-        <td>第 ${r.wave} 波</td>
+        <td>${GAME_MODES[r.modeId]?.name || "无尽演武"} · ${r.trialTime ? Number(r.trialTime).toFixed(2)+" 秒" : "第 "+r.wave+" 波"}</td>
         <td>${r.kills} (${r.acc}%)</td>
         <td class="muted-cell">${r.date || "-"}</td>
       </tr>`
@@ -362,6 +362,15 @@ export class MenuUIController {
       heading.textContent = opts.subtitle || (opts.victory ? "凯旋大捷 · 战绩刻入风云榜" : "此卷已终 · 战绩刻入风云榜");
     }
     document.getElementById("over-wave").textContent = `第 ${Math.max(1, g.enemies.wave)} 波`;
+    const trial=g.modes?.trial;
+    const line=document.getElementById("trial-splits");
+    line.classList.toggle("hidden",!trial);
+    document.querySelector("#over-wave").previousElementSibling.textContent=trial ? "挑战用时" : "抵达波次";
+    if(trial) {
+      document.getElementById("over-wave").textContent=trial.time.toFixed(2)+" 秒";
+      line.textContent=trial.summary();
+      if(heading && !opts.victory) heading.textContent=trial.boss.spec.name+" · 挑战未竟";
+    }
     document.getElementById("over-score").textContent = g.stats.score.toLocaleString();
     document.getElementById("over-kills").textContent = `${g.stats.kills}`;
     document.getElementById("over-crits").textContent = `${g.stats.headshots} / 断肢 ${g.stats.dismembers}`;

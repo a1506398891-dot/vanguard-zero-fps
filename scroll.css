@@ -14,8 +14,8 @@ button:focus-visible, select:focus-visible { outline: 3px solid #138a98; outline
   --small: clamp(12px,.94vw,16px);
   --name: clamp(14px,1.14vw,19px);
   padding: 0; display: block; height: 100%; color: var(--black);
-  background: linear-gradient(90deg,rgba(253,245,226,.14),rgba(253,242,218,.78) 43%,transparent 54%),
-    url("./assets/renders/cover_hero.webp") 62% center / cover no-repeat, #f8e9d0;
+  background: linear-gradient(90deg,rgba(255,245,221,.57),rgba(255,240,213,.68) 38%,transparent 56%),
+    url("./assets/renders/dragon.png") 62% center / cover no-repeat, #f8e9d0;
   backdrop-filter:none; isolation:isolate; overflow:auto;
 }
 .colorblind-mode .paper-scene { --red:#994600 }
@@ -133,7 +133,7 @@ button:focus-visible, select:focus-visible { outline: 3px solid #138a98; outline
   .battle-actions { margin-top:0; }
 }
 @media (max-width:760px) and (min-height:501px), (max-aspect-ratio:4/5) {
-  .paper-scene { background:linear-gradient(transparent 16vh,#f8ebd6 38vh),url("./assets/renders/cover_hero.webp") right top / auto 41vh no-repeat,#f8ebd6; --gap:clamp(13px,2.2vh,22px); --name:clamp(12px,3.3vw,16px); --small:clamp(11px,2.8vw,14px); }
+  .paper-scene { background:linear-gradient(transparent 16vh,#f8ebd6 38vh),url("./assets/renders/dragon.png") right top / auto 41vh no-repeat,#f8ebd6; --gap:clamp(13px,2.2vh,22px); --name:clamp(12px,3.3vw,16px); --small:clamp(11px,2.8vw,14px); }
   .scroll-layout { width:auto; margin:0 auto; max-width:550px; padding:0 5vw 22px; justify-content:flex-start; }
   .masthead { min-height:clamp(155px,27vh,300px); display:flex; flex-direction:column; justify-content:flex-end; padding-bottom:1vh; }
   .wordmark h1 { font-size:clamp(41px,11.6vw,74px); text-shadow:0 0 14px #fff0d4; }
@@ -212,7 +212,7 @@ button:focus-visible, select:focus-visible { outline: 3px solid #138a98; outline
 @media (max-width:760px) and (min-height:501px), (max-aspect-ratio:4/5) {
   #menu-screen .menu-tools { position:static; justify-content:center; margin:0 auto; padding:0 5vw max(16px,env(safe-area-inset-bottom)); }
   #menu-screen .scroll-layout { min-height:auto; }
-  .paper-scene { background-image:linear-gradient(transparent 14vh,#f8ebd69c 22vh,#f8ebd6 33vh),url("./assets/renders/cover_hero.webp"); }
+  .paper-scene { background-image:linear-gradient(transparent 14vh,#f8ebd69c 22vh,#f8ebd6 33vh),url("./assets/renders/dragon.png"); }
   #menu-screen .masthead { min-height:clamp(170px,30vh,315px); }
   .scroll-layout { padding-bottom:16px; }
   .wordmark h1 { text-shadow:0 2px 8px #ffeed0,0 0 18px #fff1d1; }

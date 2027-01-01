@@ -11,7 +11,6 @@ export class GameLoop {
     this.elapsed = 0;
     this.slowMoTimer = 0;
     this.slowMoScale = 1.0;
-    this.hitstopTimer = 0;
     this.lastScopeBlend = 0;
     this._focus = null;
     this._aimCheckAccum = .04;
@@ -44,7 +43,6 @@ export class GameLoop {
   resetMatchTimers() {
     this.slowMoTimer = 0;
     this.slowMoScale = 1.0;
-    this.hitstopTimer = 0;
     this.lastScopeBlend = 0;
     this._focus = null;
     this._aimCheckAccum = .04;
@@ -53,14 +51,6 @@ export class GameLoop {
 
   resetSlowMo() {
     this.slowMoTimer = 0;
-    this.hitstopTimer = 0;
-  }
-
-  /** 世界微顿帧（Micro-Hitstop）：28~65ms 瞬凝敌军与特效、镜头仍保持 240 FPS 丝滑操控，凸显斩铁断金打击感！ */
-  triggerHitstop(duration = 0.038) {
-    const g = this.game;
-    if (!g.settings.slowMoEnabled) return;
-    this.hitstopTimer = Math.max(this.hitstopTimer, Math.min(0.075, duration));
   }
 
   triggerSlowMo(duration = 0.36) {
@@ -77,18 +67,14 @@ export class GameLoop {
     const realDt = Math.min(frameTime, 0.05);
 
     if (g.mode === "playing") {
-      // 击杀慢动作与斩铁微顿帧平滑过渡（玩家视角始终保持 240 FPS 丝滑响应，仅瞬凝世界敌军与粒子）
+      // 击杀慢动作时间缩放平滑过渡（保持玩家视角流畅，减缓世界弹道/爆炸/机关倒飞）
       if (this.slowMoTimer > 0) {
         this.slowMoTimer = Math.max(0, this.slowMoTimer - realDt);
         this.slowMoScale = THREE.MathUtils.lerp(this.slowMoScale, 0.28, Math.min(1, realDt * 22));
       } else {
         this.slowMoScale = THREE.MathUtils.lerp(this.slowMoScale, 1.0, Math.min(1, realDt * 9));
       }
-      let worldDt = realDt * this.slowMoScale;
-      if (this.hitstopTimer > 0) {
-        this.hitstopTimer = Math.max(0, this.hitstopTimer - realDt);
-        worldDt = realDt * 0.04;
-      }
+      const worldDt = realDt * this.slowMoScale;
       const slowMoBlend = THREE.MathUtils.clamp((1.0 - this.slowMoScale) / 0.72, 0, 1);
       this.elapsed += worldDt;
 
@@ -147,7 +133,6 @@ export class GameLoop {
           );
         },
         onBossPhase: (phase, title, desc) => {
-          this.triggerHitstop(0.060);
           g.hud.showBanner(title, desc, true);
           g.hud.pushSubtitle("boss_phase", title, g.enemies.getActiveBoss()?.group.position || null, g.player, true);
           g.achievements?.recordBossPhaseBreak();
@@ -171,7 +156,7 @@ export class GameLoop {
         },
       });
 
-      g.modes?.update(worldDt);
+      g.modes?.update(worldDt, realDt);
       g.hazards?.update(worldDt);
       g.mp?.update(worldDt);
       g.particles.update(worldDt, (p0, p1) => g.combat.rocketHitCheck(p0, p1), g.pipeline.camera.position);
@@ -223,6 +208,10 @@ export class GameLoop {
           const camera = g.pipeline.camera;
           camera.position.set(11, 7.2, 21.5);
           camera.lookAt(0, 6.5, 0);
+          if (g.activeMapId==="gate") {
+            camera.position.set(4,5.6,11);
+            camera.lookAt(0,7.9,-29);
+          }
           if (camera.aspect > 1.1) camera.rotateY(Math.atan(camera.aspect * .32));
         }
         const prevWp = g.pipeline.weaponPass.enabled;

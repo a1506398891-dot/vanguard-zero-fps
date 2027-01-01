@@ -2,6 +2,7 @@
 blender_assets/
 tests/
 assets/renders/*.png
+!assets/renders/dragon.png
 __pycache__/
 *.pyc
 *.blend

@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { Trial, isTrial } from "./trial.js";
 import { GAME_MODES } from "./config.js";
 
 /**
@@ -133,6 +134,11 @@ export class GameModeController {
   /** 退出战局、返回卷首或切入联机前彻底停用单人玩法规则、隐藏 3D 香炉并解除武器锁定 */
   deactivate() {
     const g = this.game;
+    this.trial=null;
+    g.enemies?.reset();
+    g.enemies?.setModeRules({type:"endless"});
+    g.particles?.reset();
+    g.localHero?.setVisible(false);
     this.active = false;
     this.finished = false;
     this.timeLeft = 0;
@@ -160,6 +166,12 @@ export class GameModeController {
     g.weapons.setModeOverrides(null);
     g.player.practiceImmortal = false;
 
+    this.trial=null;
+    this.censerGroup.visible=false;
+    if (isTrial(this.modeId)) {
+      this.trial=new Trial(g,this.modeId);
+      return;
+    }
     if (this.modeId === "censer") {
       this.censerMaxHp = 1000;
       this.censerHp = 1000;
@@ -352,8 +364,12 @@ export class GameModeController {
     return false;
   }
 
-  update(dt) {
+  update(dt, realDt=dt) {
     if (!this.active || this.finished) return;
+    if (this.trial) {
+      this.trial.update(realDt);
+      return;
+    }
 
     if (this.modeId === "censer" && this.censerGroup.visible) {
       if (this.censerAura) this.censerAura.rotation.z += dt * 1.4;

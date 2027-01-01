@@ -3,7 +3,7 @@ import { WEAPON_SKINS } from "./config.js";
 const STORAGE_ACHIEVEMENTS = "vz_achievements_v1";
 
 /**
- * 42 项国风战功成就全录（累计达 3 / 8 / 15 / 20 项分别解锁青花瓷、错金银、朱漆描金、墨神泼金青绿侠客与兵器皮肤）
+ * 44 项国风战功成就全录（累计达 3 / 8 / 15 / 20 项分别解锁青花瓷、错金银、朱漆描金、墨神泼金青绿侠客与兵器皮肤）
  */
 export const ACHIEVEMENT_DEFS = [
   // 一、斩敌建功（5 项）
@@ -42,10 +42,12 @@ export const ACHIEVEMENT_DEFS = [
   { id: "boss_1", name: "屠灭饕餮", desc: "斩落三阶段饕餮镇世巨像", icon: "饕", check: (s) => s.bossKills >= 1 },
 
   // 六、新模式、游历与工坊（5 项）
+  { id: "mode_duel", name: "龙门点睛", desc: "单挑击败青龙司雷天君", icon: "龙", check: (s) => s.modeWins.duel >= 1 },
+  { id: "mode_rush", name: "四王尽破", desc: "在四王连战中一命通关", icon: "王", check: (s) => s.modeWins.rush >= 1 },
   { id: "mode_censer", name: "香炉永燃", desc: "在「守护香炉」模式守阵大捷", icon: "炉", check: (s) => s.modeWins.censer >= 1 },
   { id: "mode_blitz", name: "疾风破阵", desc: "在「限时破阵」模式时限内大捷", icon: "疾", check: (s) => s.modeWins.blitz >= 1 },
   { id: "mode_sniper", name: "穿云宗师", desc: "在「狙击试炼」模式试炼大捷", icon: "狙", check: (s) => s.modeWins.sniper >= 1 },
-  { id: "maps_all", name: "踏遍三境", desc: "在云海墨山、赤壁熔金、月夜青黛均曾入阵", icon: "境", check: (s) => (s.mapsVisited || []).length >= 3 },
+  { id: "maps_all", name: "踏遍三境", desc: "在云海墨山、赤壁熔金、月夜青黛均曾入阵", icon: "境", check: (s) => ["arena","foundry","skyport"].every(id=>s.mapsVisited.includes(id)) },
   { id: "shop_5", name: "工坊巧匠", desc: "累计在波间工坊完成 5 次淬炼升级", icon: "匠", check: (s) => s.shopBuys >= 5 },
   { id: "modao_deflect", name: "陌刀弹锋", desc: "使用断墨陌刀挥砍或格挡弹反敌方飞弹", icon: "刀", check: (s) => (s.deflects || 0) >= 1 },
   { id: "crossbow_pierce", name: "连弩穿杨", desc: "使用诸葛连弩一箭连续穿透 2 名以上敌军", icon: "弩", check: (s) => (s.crossbowPierces || 0) >= 1 },
@@ -89,7 +91,8 @@ function defaultProfile() {
       maxUltKills: 0,
       mapsVisited: [],
       weaponKills: { rifle: 0, railgun: 0, shotgun: 0, rocket: 0, modao: 0, crossbow: 0 },
-      modeWins: { censer: 0, blitz: 0, sniper: 0 },
+      trialTimes: {},
+      modeWins: { duel:0, rush:0, censer: 0, blitz: 0, sniper: 0 },
     },
   };
 }
@@ -186,7 +189,7 @@ export class AchievementSystem {
     if (streak > s.maxStreak) s.maxStreak = streak;
     if (isHoldingBreath) s.breathKills += 1;
     if (isThirdPerson) s.thirdPersonKills = (s.thirdPersonKills || 0) + 1;
-    if (res.enemy?.spec?.isBoss) s.bossKills += 1;
+    if (res.enemy?.typeId==="boss") s.bossKills += 1;
     if (res.enemy?.spec?.isXuanwu) s.xuanwuKills = (s.xuanwuKills || 0) + 1;
     if (res.enemy?.spec?.isZhuque) s.zhuqueKills = (s.zhuqueKills || 0) + 1;
     if (weaponId && s.weaponKills[weaponId] !== undefined) {

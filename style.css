@@ -699,7 +699,7 @@ body.in-overlay .achievement-toast {
 
 .slowmo-tag {
   position: absolute;
-  bottom: 126px;
+  top: 112px;
   left: 50%;
   transform: translateX(-50%);
   font-family: var(--serif);
@@ -867,10 +867,6 @@ body.in-overlay .achievement-toast {
 .crosshair.on-crit .ch-dot {
   background: #f6c446;
   box-shadow: 0 0 0 1px rgba(140, 20, 14, 0.9), 0 0 10px rgba(246, 196, 70, 0.95);
-}
-.crosshair.rank-s-aura .ch,
-.crosshair.rank-s-aura .ch-dot {
-  box-shadow: 0 0 0 1px rgba(120, 32, 12, 0.85), 0 0 9px rgba(244, 194, 66, 0.9);
 }
 .crosshair.on-crit .ch-ring { border-color: #f6c446; }
 

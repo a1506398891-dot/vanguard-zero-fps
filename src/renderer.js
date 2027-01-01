@@ -705,7 +705,7 @@ export class RenderPipeline {
       this.rimLight.color.set(cold ? 0x6daaff : warm ? 0xe56948 : 0x97d4de);
       this.rimLight.intensity = cold ? 1.04 : .53;
       this.hemiLight.intensity = cold ? .95 : .88;
-      this.worldScene.fog.density = cold ? .011 : .0095;
+      this.worldScene.fog.density = mapId==="gate" ? .0059 : cold ? .011 : .0095;
     }
     this.renderer.shadowMap.needsUpdate = true;
     if (this.inkPass) {

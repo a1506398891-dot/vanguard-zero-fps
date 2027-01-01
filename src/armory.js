@@ -2,7 +2,13 @@ import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { applySkinToWeaponObject, applySkinToHeroObject } from "./weapon-skins.js";
 
+import { bindDragon, poseDragon } from "./dragon.js";
 const ARMORY_ITEMS = [
+  {
+    key: "qinglong", title: "青龙 · 司雷天君", subtitle: "错金鹿角 / 悬珠雷印 / 三十二节游龙甲",
+    desc: "长须与下颌随吐息开合。蓄雷时，连续击中眉心的金红雷珠可打断施法。趁青龙低头，追击雷珠。二阶起留心左右两道落雷，三阶另有前后两道。",
+    camPos:[6,4.1,19.6],target:[-.9,2.45,-3.5],scale:1,
+  },
   {
     key: "player_hero",
     title: "墨影御卫 · 宋风青衫侠客",
@@ -154,7 +160,7 @@ export class ArmoryViewer {
       this.scene.environmentIntensity = 1.15;
     }
 
-    this.camera = new THREE.PerspectiveCamera(42, 16 / 9, 0.05, 60);
+    this.camera = new THREE.PerspectiveCamera(42, 16 / 9, 0.05, 90);
     this.controls = new OrbitControls(this.camera, canvas);
     this.controls.enableDamping = true;
     this.controls.dampingFactor = 0.06;
@@ -205,7 +211,7 @@ export class ArmoryViewer {
     this.scene.environmentIntensity = 1.3;
   }
 
-  /** 释放当前鉴赏模型的全部独立克隆材质，防止反复切换 14 件兵器谱时产生 GPU 显存泄漏 */
+  /** 释放当前鉴赏模型的全部独立克隆材质，防止反复切换 15 件兵器谱时产生 GPU 显存泄漏 */
   _disposeCurrentObj() {
     if (!this.currentObj) return;
     const disposed = new Set();
@@ -255,6 +261,7 @@ export class ArmoryViewer {
     this.stats = { meshes, triangles: Math.round(triangles) };
 
     this.currentObj = clone;
+    this.dragon=key==="qinglong" ? bindDragon(clone) : null;
     this.pivot.add(clone);
     const isWeapon = ["rifle", "railgun", "shotgun", "rocket", "modao", "crossbow"].includes(info.key);
     if (isWeapon && this.activeSkin !== "default") {
@@ -263,7 +270,7 @@ export class ArmoryViewer {
       applySkinToHeroObject(clone, this.activeSkin);
     }
     this.grid.position.y = isWeapon ? -0.34 : info.key === "drone" ? -0.6 : 0;
-    this.grid.visible = !isWeapon && info.key !== "drone" && info.key !== "zhuque";
+    this.grid.visible = !this.dragon && !isWeapon && info.key !== "drone" && info.key !== "zhuque";
     this.grid.scale.setScalar(info.key==="player_hero" ? .68 : info.key==="mech" ? 1.05 : Math.max(.6,info.target[1]*.75));
 
     this.camera.position.set(...info.camPos);
@@ -304,7 +311,7 @@ export class ArmoryViewer {
     if (rect.width < 10 || rect.height < 10) return;
     this.renderer.setSize(rect.width, rect.height, false);
     this.camera.aspect = rect.width / rect.height;
-    const wide = ["drone","rifle","rocket","shotgun","modao","crossbow","railgun","zhuque"].includes(this.currentKey);
+    const wide = ["qinglong","drone","rifle","rocket","shotgun","modao","crossbow","railgun","zhuque"].includes(this.currentKey);
     // Leave room for the wings and weapon stocks on portrait screens.
     this.camera.zoom = Math.min(1, this.camera.aspect / (wide ? 1.6 : .8));
     this.camera.updateProjectionMatrix();
@@ -314,6 +321,7 @@ export class ArmoryViewer {
     if (!this.active) return;
     this.animT += dt;
     if (this.currentObj) {
+      if (this.dragon) poseDragon(this.dragon,this.animT);
       const sring = this.currentObj.getObjectByName("ShieldRing");
       if (sring) sring.rotation.y += dt * 1.4;
       const wL = this.currentObj.getObjectByName("WingL");

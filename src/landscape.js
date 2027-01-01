@@ -143,7 +143,7 @@ export class Landscape {
     const region = id === "skyport" ? 2 : id === "foundry" ? 1 : 0;
     this.details.setMap(id);
     this.uniforms.region.value = region;
-    const az = [-.295,1.08,-.229][region], el = [.368,.312,.414][region];
+    const az = id==="gate"?-.55:[-.295,1.08,-.229][region], el = id==="gate"?.35:[.368,.312,.414][region];
     this.uniforms.bodyDir.value.set(Math.sin(az)*Math.cos(el), Math.sin(el), -Math.cos(az)*Math.cos(el));
     this.flock.visible = region === 0;
   }

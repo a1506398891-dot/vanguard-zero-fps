@@ -153,7 +153,6 @@ export class CombatSystem {
       g.stats.credits += res.credits;
       g.player.addQi(12 * qiMult);
       g.styleRank?.addAction(48, "折臂断机", weaponCfg.id, "#c88224");
-      g.loop.triggerHitstop?.(0.036);
       g.achievements?.recordDismemberOnly();
       g.hud.pushFeed(`构件崩落 ${res.enemy.spec.name} +${res.score} / +${res.credits} CR`, "#c88224");
     }
@@ -221,17 +220,10 @@ export class CombatSystem {
         });
       }
 
-      // 触发五声音阶连斩清响 + 斩铁微顿帧 + 残墨慢动作（首领击破 / 破云轨炮破心 / 陌刀斩杀 / 三连斩 / 折臂）
-      g.sound.playKillChime?.(g.stats.streak, res.isCrit, Boolean(res.enemy.spec.isBoss));
+      // 触发残墨慢动作（首领击破 / 破云轨炮破心 / 三连斩及以上 / 折臂斩杀）
       if (res.enemy.spec.isBoss) {
-        g.loop.triggerHitstop?.(0.065);
         g.loop.triggerSlowMo(0.75);
-      } else if ((weaponCfg.type === "railgun" && res.isCrit) || weaponCfg.type === "melee" || res.dismembered) {
-        g.loop.triggerHitstop?.(0.036);
-        if ((weaponCfg.type === "railgun" && res.isCrit) || g.stats.streak >= 3 || res.dismembered) {
-          g.loop.triggerSlowMo(0.32);
-        }
-      } else if (g.stats.streak >= 3) {
+      } else if ((weaponCfg.type === "railgun" && res.isCrit) || g.stats.streak >= 3 || res.dismembered) {
         g.loop.triggerSlowMo(0.32);
       }
 
@@ -274,12 +266,11 @@ export class CombatSystem {
       ? g.localHero.getWorldMuzzlePos(g.weapons.getWorldMuzzlePos(g.pipeline.camera))
       : g.weapons.getWorldMuzzlePos(g.pipeline.camera);
 
-    // 0A. 断墨 · 陌刀 -> 近战飞白弧面横扫 + 主动弹反敌军飞弹（S·墨神呈御墨金芒！）
+    // 0A. 断墨 · 陌刀 -> 近战弧面横扫 + 主动弹反敌军飞弹！
     if (weaponCfg.type === "melee") {
       const right = new THREE.Vector3(1, 0, 0).applyQuaternion(g.pipeline.camera.quaternion).normalize();
       const up = new THREE.Vector3(0, 1, 0).applyQuaternion(g.pipeline.camera.quaternion).normalize();
-      const golden = Boolean(g.styleRank?.getBuffs?.()?.goldenInk);
-      g.particles.spawnBladeSlash(eye, baseDir, right, up, g.weapons.slashCombo, golden);
+      g.particles.spawnBladeSlash(eye, baseDir, right, up, g.weapons.slashCombo);
       g.mp?.broadcastVfx?.("slash", { fromPos: [eye.x, eye.y, eye.z], dir: [baseDir.x, baseDir.y, baseDir.z], combo: g.weapons.slashCombo });
 
       // 主动扫飞前方扇区全部敌军弹丸 + 顺势斩爆前方庭院火药坛
@@ -602,7 +593,6 @@ export class CombatSystem {
     g.stats.score += 45;
     g.player.addQi(22 * (1 + baihu));
     g.styleRank?.addAction(78, "陌刀弹锋", "modao", "#269952");
-    g.loop.triggerHitstop?.(0.038);
     g.hud.triggerHitmarker(true, false);
     g.hud.pushFeed(
       baihu > 0 ? "断墨陌刀 · 白虎反噬弹反！+45" : "断墨陌刀 · 剑气弹反敌弹！+45",
@@ -789,9 +779,8 @@ export class CombatSystem {
         });
       }
     } else if (weaponId === "modao") {
-      // 5. 断墨陌刀 · 孤鸿斩月波：飞驰 20m 穿透飞白弯月青金/御墨金芒剑气波 + 沿途弹反敌弹 + PvP 远程斩击！
+      // 5. 断墨陌刀 · 孤鸿斩月波：飞驰 20m 穿透弯月青金剑气波 + 沿途弹反敌弹 + PvP 远程斩击！
       const waveDmg = Math.round(scaledDamage * 1.45);
-      const goldenWave = Boolean(g.styleRank?.getBuffs?.()?.goldenInk);
       g.particles.spawnBladeWave(eye, baseDir, 34, 20, waveDmg, (prevPos, nextPos, wave) => {
         const seg = new THREE.Vector3().subVectors(nextPos, prevPos);
         const dist = seg.length();
@@ -833,12 +822,12 @@ export class CombatSystem {
           }
         }
         if (wHit) {
-          g.particles.spawnImpactSparks(wHit.point, wHit.normal, goldenWave ? 0xf2be42 : 0x20b2a8, 12);
+          g.particles.spawnImpactSparks(wHit.point, wHit.normal, 0x20b2a8, 12);
           g.particles.spawnInkDecal(wHit.point, wHit.normal, 0.85, 4.5, 0x121820);
           return true;
         }
         return false;
-      }, goldenWave);
+      });
     } else {
       // 6. 穿云诸葛连弩 · 墨鹤五矢扇：瞬发 5 支准星收敛扇形穿云羽箭（支持 PvP 命中！）
       const fanDmg = Math.round(scaledDamage * 0.95);
@@ -1021,6 +1010,7 @@ export class CombatSystem {
   /** 统一结束本局战事（玩家阵亡或新模式大捷/失利），刻录风云榜并展示结算画卷 */
   finishAndRecordMatch(acc, opts = {}) {
     const g = this.game;
+    if (g.mode==="gameover") return;
     // 仅当本局属于正在续写的残卷进度（或本局已写入过跨波进度）时才清理残卷；
     // 演武靶场、限时破阵、狙击试炼或未过第 1 波的新局结束绝不误删玩家原有的多波无尽/香炉存档！
     if (g.isResumedRun && (g.activeModeId === "endless" || g.activeModeId === "censer")) {
@@ -1032,6 +1022,7 @@ export class CombatSystem {
       mapId: g.activeMapId,
       difficultyId: g.activeDifficultyId,
       modeId: g.activeModeId || "endless",
+      trialTime: opts.victory ? g.modes?.trial?.time : undefined,
       wave: Math.max(1, g.enemies.wave),
       kills: g.stats.kills,
       headshots: g.stats.headshots,

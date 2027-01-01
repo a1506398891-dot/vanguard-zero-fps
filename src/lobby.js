@@ -1,7 +1,10 @@
 import { MAPS, DIFFICULTIES, GAME_MODES, saveSettings, loadRunProgress, loadLeaderboard } from "./config.js";
+import { isTrial, timeLabel } from "./trial.js";
 import { ACHIEVEMENT_DEFS } from "./achievements.js";
 
 const paths = {
+  duel: "M3 2l1 6 4 2 4-3 4 3 4-2 1-6m-2 8 2 5-4-1-2 6-3 2-3-2-2-6-4 1 2-5m3 2 2 2m6-2-2 2m-3 4h2M8 7 6 3m10 4 2-4",
+  rush: "M3 21h18M4 17 2 6l6 5 4-9 4 9 6-5-2 11ZM12 11v2",
   endless: "M12 12C9 8 8 7 6 7a5 5 0 0 0 0 10c4 0 8-10 12-10a5 5 0 1 1 0 10c-2 0-3-1-6-5Z",
   censer: "M12 2 3 5v6q0 6 9 11 9-5 9-11V5ZM12 6v11M8 10l4-4 4 4",
   blitz: "M9 2h6m-3 0v3m6 2 2-2M12 5a8.5 8.5 0 1 1-8.5 8.5A8.5 8.5 0 0 1 12 5ZM12 9v5l3 2",
@@ -27,6 +30,8 @@ function icon(name) {
 
 const byId = (id) => document.getElementById(id);
 const notes = {
+  duel: "击中眉心雷珠打断蓄雷，移出雷圈避伤",
+  rush: "饕餮、玄武、朱雀、青龙，逐战补给",
   endless: "每 3 波挑战一位首领，清场后可强化兵器",
   censer: "守住庭院中的香炉，击退 3 波敌军",
   blitz: "90 秒内击败 20 名敌人，破心加时 2 秒",
@@ -130,6 +135,13 @@ export class Lobby {
   refresh() {
     const g = this.game;
     byId("menu-screen").dataset.map = g.activeMapId;
+    const refreshRecord=()=>{
+      const s=g.settings;
+      const key=[s.selectedMode,s.selectedMap,s.selectedDifficulty].join(".");
+      const best=g.achievements.profile.stats.trialTimes?.[key];
+      const note=diffNotes[s.selectedDifficulty] || diffNotes.elite;
+      byId("diff-note").textContent=(isTrial(s.selectedMode) && Number(best)>0 ? "最佳 "+timeLabel(best)+"　" : "")+note;
+    };
     const build = (group, items, key, draw) => {
       const wrap = byId(group + "-selector");
       const field = "active" + key + "Id";
@@ -154,6 +166,7 @@ export class Lobby {
           if (key !== "Map" || g.mode !== "loading") g[field] = item.id;
           saveSettings(g.settings);
           select(item);
+          refreshRecord();
           if (key === "Map") this.changeMap(item);
         };
         wrap.appendChild(b);
@@ -166,6 +179,7 @@ export class Lobby {
     build("diff", DIFFICULTIES, "Difficulty", (d,i) =>
       `<span aria-hidden="true">${"<i></i>".repeat(i+1)}</span>${d.name}`);
     const run = loadRunProgress();
+    refreshRecord();
     const cont = byId("btn-continue");
     byId("continue-row").classList.toggle("hidden", !(run?.wave >= 1));
     if (run?.wave >= 1) cont.textContent = `继续上局　·　${MAPS[run.mapId]?.name.split(" · ")[0] || "云海墨山"}　${GAME_MODES[run.modeId]?.name || "无尽演武"}　·　第 ${run.wave+1} 波　→`;

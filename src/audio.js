@@ -899,39 +899,6 @@ export class SoundEngine {
     }
   }
 
-  /** 五声音阶连斩青铜编钟/玉磬清响（宫商角徵羽随连斩步步攀升，5 连斩或斩首领奏响全和弦！） */
-  playKillChime(streak = 1, isCrit = false, isBoss = false) {
-    if (!this.ctx) return;
-    const now = this.ctx.currentTime;
-    // D 宫调五声音阶（宫 D5 · 商 E5 · 角 F#5 · 徵 A5 · 羽 B5 · 清宫 D6 · 清商 E6 · 清角 F#6）
-    const scale = [587.33, 659.25, 739.99, 880.0, 987.77, 1174.66, 1318.51, 1479.98];
-    const idx = Math.max(0, Math.min(scale.length - 1, (streak || 1) - 1));
-    const root = scale[idx];
-
-    if (isBoss) {
-      this._modalRing(
-        [root * 0.5, root, root * 1.25, root * 1.5, root * 2.0],
-        [0.24, 0.28, 0.16, 0.20, 0.12],
-        [0.62, 0.52, 0.42, 0.36, 0.28],
-        now + 0.012,
-        0.34
-      );
-    } else if (streak >= 5) {
-      this._modalRing(
-        [root, root * 1.25, root * 1.5, root * 2.0],
-        [0.22, 0.14, 0.16, 0.10],
-        [0.34, 0.28, 0.24, 0.18],
-        now + 0.010,
-        0.24
-      );
-    } else {
-      const freqs = isCrit ? [root, root * 1.5, root * 2.0] : [root, root * 1.5];
-      const amps = isCrit ? [0.18, 0.12, 0.08] : [0.15, 0.09];
-      const decs = isCrit ? [0.24, 0.18, 0.14] : [0.20, 0.15];
-      this._modalRing(freqs, amps, decs, now + 0.010, 0.18);
-    }
-  }
-
   /** 机械臂断肢撕裂金属声 */
   playDismember() {
     if (!this.ctx) return;

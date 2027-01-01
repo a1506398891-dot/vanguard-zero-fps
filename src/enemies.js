@@ -1,4 +1,6 @@
 import * as THREE from "three";
+import { rayDragon } from "./dragon.js";
+import { enterDragon, leaveDragon, thunderHint, countBreak, updateDragon } from "./thunder.js";
 
 export const ENEMY_TYPES = {
   drone: {
@@ -76,6 +78,11 @@ export const ENEMY_TYPES = {
     isSniper: true,
     canDismember: true,
     explosionScale: 1.3,
+  },
+  qinglong: {
+    id:"qinglong", name:"青龙 · 司雷天君", hp:4450, speed:3.3, fireRate:1.35,
+    damage:16, projectileSpeed:24, score:3100, credits:650, radius:1.9, height:4,
+    wpRadius:.71, preferredDist:16, isFlying:true, isBoss:true, isDragon:true, explosionScale:3,
   },
   boss: {
     id: "boss",
@@ -270,6 +277,7 @@ export class EnemyManager {
   getBossPhaseInfo(boss = this.getActiveBoss()) {
     if (!boss) return null;
     const phase = boss.bossPhase || 1;
+    if (boss.dragon) return thunderHint(boss);
     if (boss.spec.isZhuque) {
       if (phase === 1) {
         return {
@@ -336,6 +344,7 @@ export class EnemyManager {
   /** 安全移除敌军实体并释放其克隆的 GPU 材质（保留模板共享几何体与贴图），防止长局游玩材质内存泄漏 */
   _disposeEnemy(enemy) {
     if (!enemy) return;
+    if (enemy.dragon) leaveDragon(enemy.dragon);
     if (enemy.group) this.scene.remove(enemy.group);
     if (Array.isArray(enemy.mats)) {
       for (const item of enemy.mats) {
@@ -411,6 +420,11 @@ export class EnemyManager {
       const spec = e.spec;
       const pos = e.group.position;
 
+      if (e.dragon) {
+        const hit=rayDragon(e,ray,maxDist,sphere,hitPt);
+        if(hit) hits.push(hit);
+        continue;
+      }
       let bestDist = Infinity;
       let bestPoint = null;
       let isCrit = false;
@@ -554,6 +568,15 @@ export class EnemyManager {
       if (!e.alive || e.id === sourceEnemyId) continue;
       const ePos = e.group.position.clone();
       ePos.y += e.spec.isFlying ? 0 : e.spec.height * 0.5;
+      if (e.dragon) {
+        let closest=ePos.distanceToSquared(center);
+        const test=new THREE.Vector3();
+        for (const part of e.dragon.rig.spine) {
+          part.getWorldPosition(test);
+          const d=test.distanceToSquared(center);
+          if(d<closest){closest=d; ePos.copy(test);}
+        }
+      }
       const dist = ePos.distanceTo(center);
       if (dist <= radius + e.spec.radius) {
         const falloff = Math.max(0.32, 1.0 - dist / (radius + e.spec.radius + 0.5));
@@ -736,6 +759,7 @@ export class EnemyManager {
       },
     };
 
+    if (spec.isDragon) enterDragon(enemy,this);
     this.scene.add(group);
     this.enemies.push(enemy);
     this.particles.spawnFlashLight(spawnPos.clone().add(new THREE.Vector3(0, 1.5, 0)), 0x1d7f84, 10, 0.28);
@@ -798,7 +822,8 @@ export class EnemyManager {
     }
     const dmg = Math.max(1, Math.round(baseDamage * effectiveMult));
     enemy.hp -= dmg;
-    enemy.hitFlash = 0.13;
+    if(enemy.dragon && isCrit && enemy.hp>0) countBreak(enemy,dmg,this);
+    enemy.hitFlash = enemy.dragon ? .054 : .13;
 
     // 1. 机甲受击硬直 (重武器/暴击产生更强烈的后仰停顿，Boss 抗性更高)
     const staggerPower = (opts.staggerPower ?? 0.45) * (isCrit ? 1.55 : 1.0) * (enemy.spec.isBoss ? 0.35 : 1.0);
@@ -865,6 +890,7 @@ export class EnemyManager {
         this.spawnPickup(Math.random() < 0.52 ? "medkit" : "ammo", dropPos);
       }
 
+      if (enemy.spec.isBoss) this.modeRules?.trial?.onBossDefeated(enemy);
       this._disposeEnemy(enemy);
       const rawScore = (enemy.spec.score + (isCrit ? 50 : 0) + (dismembered ? 60 : 0)) * this.difficulty.scoreMult;
       const rawCredits = Math.round((enemy.spec.credits + (isCrit ? 15 : 0) + (dismembered ? 20 : 0)) * this.difficulty.creditMult);
@@ -1001,7 +1027,7 @@ export class EnemyManager {
     toTarget.z += (Math.random() - 0.5) * spread;
     toTarget.normalize();
 
-    const mat = spec.isZhuque
+    const mat = spec.isDragon ? this.projMatFrost : spec.isZhuque
       ? this.projMatSolar
       : spec.isXuanwu
         ? this.projMatFrost
@@ -1012,7 +1038,7 @@ export class EnemyManager {
             : this.projMatRed;
     // 玄武发射寒冥扇弹，朱雀发射炽金离火三叉/五叉凤羽弹，饕餮双肩齐射
     const dmg = Math.round(spec.damage * this.difficulty.enemyDmgMult);
-    if (spec.isXuanwu || spec.isZhuque) {
+    if (spec.isXuanwu || spec.isZhuque || spec.isDragon) {
       const fanAngles =
         (enemy.bossPhase || 1) >= 3
           ? spec.isZhuque
@@ -1280,7 +1306,7 @@ export class EnemyManager {
             for (const item of e.mats) {
               if (item.origEmissive) {
                 item.mat.emissive.setHex(0xf4e8d2);
-                item.mat.emissiveIntensity = 1.45;
+                item.mat.emissiveIntensity = e.dragon ? .28 : 1.45;
               }
             }
           }
@@ -1315,7 +1341,7 @@ export class EnemyManager {
       } else if (aliveCount < (modeType === "practice" ? 3 : 4)) {
         this.startNextWave(null);
       }
-    } else if (aliveCount === 0) {
+    } else if (modeType!=="trial" && aliveCount === 0) {
       if (this.wave === 0) {
         this.waveCooldown -= dt;
         if (this.waveCooldown <= 0) {
@@ -1352,7 +1378,7 @@ export class EnemyManager {
           for (const item of e.mats) {
             if (item.origEmissive) {
               item.mat.emissive.setHex(0xf4e8d2);
-              item.mat.emissiveIntensity = 1.45;
+              item.mat.emissiveIntensity = e.dragon ? .28 : 1.45;
             }
           }
         }
@@ -1371,6 +1397,11 @@ export class EnemyManager {
       const inStagger = e.staggerTimer > 0;
       if (inStagger) {
         e.staggerTimer = Math.max(0, e.staggerTimer - dt);
+      }
+
+      if (e.dragon) {
+        updateDragon(e,dt,player,this,callbacks);
+        continue;
       }
 
       // 饕餮镇世巨像三阶段机制实时驱动

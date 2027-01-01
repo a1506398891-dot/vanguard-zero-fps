@@ -57,6 +57,7 @@ export class HUDManager {
       streakSeal: document.getElementById("streak-seal"),
       invulnTag: document.getElementById("invuln-tag"),
       slowmoTag: document.getElementById("slowmo-tag"),
+      alert: document.getElementById("thunder-alert"),
       bossWrap: document.getElementById("boss-bar-wrap"),
       bossFill: document.getElementById("boss-bar-fill"),
       bossName: document.getElementById("boss-name"),
@@ -536,7 +537,9 @@ export class HUDManager {
 
     // 波次 / 剩余敌数 / 分数 / 信用点（脏检查避免 240 FPS 重复写 DOM）
     const leftCount = enemies.enemies.length + enemies.pendingSpawns.length;
-    this._setText("waveN", this.el.waveNum, `第 ${Math.max(1, enemies.wave)} 波`);
+    const trial=enemies.modeRules?.trial;
+    this._setText("waveN", this.el.waveNum, trial ? trial.label : `第 ${Math.max(1, enemies.wave)} 波`);
+    document.getElementById("hud").classList.toggle("trial", Boolean(trial));
     this._setText("eLeft", this.el.enemiesLeft, leftCount);
     this._setText("scoreV", this.el.scoreVal, stats.score.toLocaleString());
     this._setText("credV", this.el.creditsVal, `${stats.credits} CR`);
@@ -548,11 +551,6 @@ export class HUDManager {
       this._domCache.aimState = aimState;
       this.el.crosshair.classList.toggle("on-target", aimState >= 1);
       this.el.crosshair.classList.toggle("on-crit", aimState >= 2);
-    }
-    const isRankS = Boolean(extra?.styleRank?.goldenInk);
-    if (this._domCache.rankSAura !== isRankS) {
-      this._domCache.rankSAura = isRankS;
-      this.el.crosshair.classList.toggle("rank-s-aura", isRankS);
     }
 
     // 动态准星扩散 + 狙击/火箭筒光学镜（脏检查 + GPU transform 缩放，彻底消除开镜重绘掉帧！）
@@ -663,8 +661,18 @@ export class HUDManager {
     }
 
     const boss = enemies.getActiveBoss();
+    const storm=boss?.dragon, alert=this.el.alert;
+    alert.classList.toggle("hidden",!storm?.charge);
+    if (storm?.charge) {
+      alert.classList.toggle("safe",!storm.warning);
+      const hint=storm.warning ? ["","移出雷圈","前后撤离","斜向撤离"][storm.castPhase] : "已避开";
+      this._setText("storm",alert.firstElementChild,hint+"  "+storm.charge.toFixed(1)+"s");
+      alert.lastElementChild.style.transform="scaleX("+(storm.charge/storm.duration)+")";
+    }
     if (boss) {
       this.el.bossWrap.classList.remove("hidden");
+      this.el.bossWrap.classList.toggle("dragon", Boolean(boss.dragon));
+      this.el.bossWrap.classList.toggle("casting", Boolean(boss.dragon?.charge && boss.dragon.warning));
       this.el.bossWrap.classList.toggle("xuanwu-boss", Boolean(boss.spec.isXuanwu));
       this.el.bossWrap.classList.toggle("zhuque-boss", Boolean(boss.spec.isZhuque));
       const info = enemies.getBossPhaseInfo ? enemies.getBossPhaseInfo(boss) : null;

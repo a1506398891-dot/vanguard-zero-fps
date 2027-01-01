@@ -1,8 +1,20 @@
 /**
- * VANGUARD ZERO · 墨影 — 全局水墨画卷配置、三境地图、难度、商店、设置持久化与排行榜
+ * VANGUARD ZERO · 墨影 — 全局水墨画卷配置、四境地图、难度、商店、设置持久化与排行榜
  */
 
 export const MAPS = {
+  gate: {
+    id: "gate",
+    name: "悬天龙阙 · 云上斗法台",
+    subtitle: "鎏金双阙与八卦玉台，天门之外是浮空楼阁",
+    skyUrl: "./assets/env/arena_sky.hdr",
+    thumbUrl: "./assets/renders/view_gate.webp",
+    fallbackTheme: {
+      fog_color: "#d9e3d7", fog_density: .0094, sun_color:"#ffe9c3", sun_intensity:3,
+      hemi_sky:"#d4f1ed", hemi_ground:"#365363", accent_light:"#62dad6",
+      paper_tint:"#f6eed6", night_mode:0, dust_color:"#bd8a38",
+    },
+  },
   arena: {
     id: "arena",
     name: "云海墨山 · 宋风演武场",
@@ -69,6 +81,8 @@ export const MAPS = {
 };
 
 export const GAME_MODES = {
+  duel: {id:"duel",name:"青龙降世",badge:"首领决斗",desc:"单挑青龙，击中眉心雷珠可打断蓄雷"},
+  rush: {id:"rush",name:"四王连战",badge:"计时挑战",desc:"依次挑战饕餮、玄武、朱雀与青龙，斩将后自动补给"},
   endless: {
     id: "endless",
     name: "无尽演武",
@@ -330,9 +344,9 @@ export const DEFAULT_SETTINGS = {
   crosshairStyle: "cross", // cross | dot | circle | tactical
   crosshairColor: "#c92820", // 朱砂红，在浅色宣纸与暗部均清晰醒目
   tutorialDone: false,
-  selectedMap: "arena",
+  selectedMap: "gate",
   selectedDifficulty: "elite",
-  selectedMode: "endless",
+  selectedMode: "duel",
   selectedWeather: "auto",
   selectedSkin: "default",
   keys: {
@@ -521,7 +535,7 @@ export function clearRunProgress() {
   } catch (_) {}
 }
 
-/** 打包导出完整 JSON 存档（设置 + 30 项成就与皮肤进度 + 战绩风云榜 + 残卷进度） */
+/** 打包导出完整 JSON 存档（设置 + 44 项成就与皮肤进度 + 战绩风云榜 + 残卷进度） */
 export function exportSaveBundle() {
   let achievements = null;
   try {

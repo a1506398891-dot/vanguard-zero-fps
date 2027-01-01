@@ -13,7 +13,7 @@ export class TutorialController {
 
   /** 新战局开始时按设置状态初始化引导卡片 */
   resetForMatch() {
-    if (!this.game.settings.tutorialDone) {
+    if (!this.game.settings.tutorialDone && !this.game.modes?.trial) {
       this.stage = 0;
       this.track = { moved: 0, fired: 0, switched: false };
       this.refreshUI();
