@@ -183,13 +183,30 @@ export class RemoteAvatarManager {
       weaponBladeGroup.visible = false;
       weaponPivot.add(weaponGun, weaponRail, weaponBow, weaponBladeGroup);
 
-      // Use the same indexed rifle as the local player. Geometry and materials
-      // are shared by all avatars and owned by the loaded weapon template.
-      const rifle = this.game.models?.rifle?.clone(true);
-      if (rifle) {
-        rifle.position.set(0,.02,-.04);
-        rifle.scale.setScalar(1.02);
-        weaponPivot.add(rifle);
+      // 联机远程侠客优先装配全部 6 把真实 3D 精雕兵器（与本地第三人称侠客共享几何/材质零额外显存！）
+      const realWeapons = {};
+      for (const wid of ["rifle", "railgun", "shotgun", "rocket", "modao", "crossbow"]) {
+        const wTpl = this.game.models?.[wid];
+        if (!wTpl) continue;
+        const wWrap = new THREE.Group();
+        const wClone = wTpl.clone(true);
+        wWrap.add(wClone);
+        if (wid === "modao") {
+          wWrap.scale.setScalar(1.26);
+          wWrap.position.set(0.04, 0.04, -0.08);
+          wWrap.rotation.set(0.28, -0.32, -0.22);
+        } else if (wid === "rocket") {
+          wWrap.scale.setScalar(1.08);
+          wWrap.position.set(0.02, 0.06, 0.08);
+        } else {
+          wWrap.scale.setScalar(1.02);
+          wWrap.position.set(0.0, 0.02, -0.04);
+        }
+        wWrap.visible = wid === "rifle";
+        weaponPivot.add(wWrap);
+        realWeapons[wid] = wWrap;
+      }
+      if (Object.keys(realWeapons).length > 0) {
         weaponGun.visible = false;
       }
 
@@ -211,7 +228,7 @@ export class RemoteAvatarManager {
         shinR,
         torso,
         tunicMesh,
-        rifle,
+        realWeapons,
         rightArm: heroClone.getObjectByName("ArmR"),
         leftArm: heroClone.getObjectByName("ArmL"),
         tassetFront: null,
@@ -425,11 +442,16 @@ export class RemoteAvatarManager {
     }
 
     const wid = av.weaponId;
-    av.weaponBladeGroup.visible = wid === "modao";
-    av.weaponRail.visible = wid === "railgun" || wid === "rocket";
-    if (av.rifle) av.rifle.visible = wid === "rifle";
-    av.weaponGun.visible = (wid === "rifle" && !av.rifle) || wid === "shotgun" || wid === "crossbow";
-    av.weaponBow.visible = wid === "crossbow";
+    const hasReal = Boolean(av.realWeapons?.[wid]);
+    if (av.realWeapons) {
+      for (const [k, obj] of Object.entries(av.realWeapons)) {
+        obj.visible = k === wid;
+      }
+    }
+    av.weaponBladeGroup.visible = !hasReal && wid === "modao";
+    av.weaponRail.visible = !hasReal && (wid === "railgun" || wid === "rocket");
+    av.weaponGun.visible = !hasReal && (wid === "rifle" || wid === "shotgun" || wid === "crossbow");
+    av.weaponBow.visible = !hasReal && wid === "crossbow";
     av.weaponMat.color.setHex(WEAPON_TINT[wid] || 0x26928c);
     av.group.visible = av.alive;
 

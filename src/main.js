@@ -420,6 +420,7 @@ class VanguardZeroGame {
       this.particles.rocketPool[0],
       this.particles.slashPool[0],
       this.particles.arrowPool[0],
+      this.particles.fireZonePool[0]?.grp,
       this.enemies.projPool[0],
       this.enemies.pickupPools.medkit[0],
       this.enemies.pickupPools.ammo[0],
