@@ -103,6 +103,8 @@ export class Trial {
     const d=this.boss.dragon;
     if(d && d.interrupts>this.broken){
       this.broken=d.interrupts;
+      g.loop?.triggerHitstop?.(0.048);
+      g.sound?.playKillChime?.(5, true, false);
       g.player.heal(0,18);
       g.player.addQi(16);
       g.hud.pushFeed("雷阵已破 · 罡气 +18　墨韵 +16","#178a84");

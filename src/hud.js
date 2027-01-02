@@ -552,6 +552,11 @@ export class HUDManager {
       this.el.crosshair.classList.toggle("on-target", aimState >= 1);
       this.el.crosshair.classList.toggle("on-crit", aimState >= 2);
     }
+    const isRankS = Boolean(extra?.styleRank?.goldenInk);
+    if (this._domCache.rankSAura !== isRankS) {
+      this._domCache.rankSAura = isRankS;
+      this.el.crosshair.classList.toggle("rank-s-aura", isRankS);
+    }
 
     // 动态准星扩散 + 狙击/火箭筒光学镜（脏检查 + GPU transform 缩放，彻底消除开镜重绘掉帧！）
     const gap = Math.round(7 + weapons.currentSpread * 380);

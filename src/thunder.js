@@ -2,25 +2,97 @@ import * as T from "three";
 import { bindDragon, poseDragon } from "./dragon.js";
 import { vec, PI } from "./lacquer.js";
 
+// 青龙专属旋转鎏金八卦雷符阵 GLSL 着色器（每处 smoothstep 严格保证 edge0 < edge1）
+export function createThunderZoneMaterial() {
+  return new T.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    side: T.DoubleSide,
+    uniforms: {
+      uTime: { value: 0 },
+      uRemain: { value: 1 },
+      uDanger: { value: 1 },
+      uColorblind: { value: 0 },
+    },
+    vertexShader: `
+      varying vec2 vUv;
+      void main() {
+        vUv = uv;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }`,
+    fragmentShader: `
+      uniform float uTime;
+      uniform float uRemain;
+      uniform float uDanger;
+      uniform float uColorblind;
+      varying vec2 vUv;
+      void main() {
+        vec2 p = vUv * 2.0 - 1.0;
+        float r = length(p);
+        if (r > 1.02) discard;
+        float ang = atan(p.y, p.x);
+        float urgency = clamp(1.0 - uRemain, 0.0, 1.0);
+        float rem = clamp(uRemain, 0.05, 0.94);
+
+        // 1. 精确判定边界外环 + 焦墨外廓
+        float outerEdge = smoothstep(0.925, 0.96, r) * (1.0 - smoothstep(0.975, 1.0, r));
+        float inkRim = smoothstep(0.965, 0.985, r) * (1.0 - smoothstep(0.995, 1.018, r));
+
+        // 2. 旋转八段八卦雷符纹带
+        float rotA = ang + uTime * (1.05 + 1.55 * urgency);
+        float seg = fract((rotA + 3.14159265) / 0.78539816);
+        float runeGap = smoothstep(0.08, 0.14, seg) * (1.0 - smoothstep(0.86, 0.92, seg));
+        float barIdx = fract((r - 0.80) / 0.033);
+        float triBar = smoothstep(0.16, 0.32, barIdx) * (1.0 - smoothstep(0.68, 0.84, barIdx));
+        float splitBar = 1.0 - 0.65 * smoothstep(0.42, 0.48, seg) * (1.0 - smoothstep(0.52, 0.58, seg));
+        float runeBand = smoothstep(0.79, 0.81, r) * (1.0 - smoothstep(0.90, 0.92, r)) * runeGap * triBar * splitBar;
+
+        // 3. 收缩倒计时锁雷光环 + 逆旋八角雷印
+        float shrinkRing = (1.0 - smoothstep(0.0, 0.038, abs(r - rem))) * (0.82 + 0.18 * sin(uTime * 22.0));
+        float inA = ang - uTime * 1.45;
+        float starR = 0.31 + 0.034 * cos(inA * 8.0);
+        float innerSeal = (1.0 - smoothstep(0.0, 0.022, abs(r - starR))) * (0.62 + 0.38 * urgency);
+
+        // 4. 劈啪游走的程序化青白电弧脉络
+        float boltWave = abs(sin(ang * 6.0 + sin(r * 15.0 - uTime * 15.0) * 1.6 + uTime * 5.4));
+        float arcs = pow(max(0.0, 1.0 - boltWave), 9.0) * smoothstep(0.08, 0.24, r) * (1.0 - smoothstep(0.86, 0.96, r)) * (0.32 + 0.68 * urgency);
+
+        // 5. 半透宣纸危险底晕（不遮挡八卦玉台地刻）
+        float wash = (1.0 - smoothstep(0.91, 0.97, r)) * (0.14 + 0.15 * urgency + 0.045 * sin(uTime * 16.0 - r * 9.0));
+
+        vec3 baseHot = uColorblind > 0.5 ? vec3(0.98, 0.54, 0.04) : vec3(0.94, 0.17, 0.07);
+        vec3 baseSafe = uColorblind > 0.5 ? vec3(0.84, 0.50, 0.08) : vec3(0.84, 0.34, 0.10);
+        vec3 washCol = mix(baseSafe * 0.72, baseHot, uDanger);
+        vec3 goldCol = uColorblind > 0.5 ? vec3(1.0, 0.84, 0.24) : vec3(1.0, 0.80, 0.32);
+        vec3 boltCol = mix(goldCol, vec3(0.62, 0.97, 1.0), 0.45 + 0.40 * urgency);
+
+        vec3 col = washCol * wash;
+        col = mix(col, vec3(0.05, 0.07, 0.10), inkRim * 0.78);
+        col += mix(baseSafe * 1.12, baseHot * 1.32, uDanger) * outerEdge * 0.98;
+        col += goldCol * (runeBand * 0.98 + innerSeal * 0.74);
+        col += boltCol * (shrinkRing * 1.15 + arcs * 1.25);
+
+        float alpha = clamp(
+          wash + inkRim * 0.55 + outerEdge * 0.92 + runeBand * 0.88 + innerSeal * 0.72 + shrinkRing * 0.96 + arcs * 0.85,
+          0.0, 0.96
+        );
+        gl_FragColor = vec4(col, alpha);
+      }`,
+  });
+}
+
 // 所有预警圈始终与伤害判定共用中心和半径。多个重叠圈只结算一次。
 function warningGlyph(){
   const root=new T.Group();
-  const line=new T.MeshBasicMaterial({color:0xff481e,transparent:true,opacity:.96,depthWrite:false,side:T.DoubleSide});
-  function band(r,w,y,material) {
-    const mesh=new T.Mesh(new T.RingGeometry(r-w,r,72).rotateX(-PI/2),material);
-    mesh.position.y=y;
-    root.add(mesh);
-    return mesh;
-  }
-  band(1,.049,.016,line);
-  const disc=band(.984,.984,0,line.clone());
-  disc.material.opacity=.18;
-  const pulse=band(.984,.029,.03,line.clone());
-  pulse.material.color.setHex(0xffdf78);
-  const shaft=new T.Mesh(new T.CylinderGeometry(.006,.006,1.86,6),pulse.material);
-  shaft.position.y=.93;
+  const shaderMat = createThunderZoneMaterial();
+  const plate = new T.Mesh(new T.PlaneGeometry(2.04, 2.04).rotateX(-PI/2), shaderMat);
+  plate.position.y = 0.026;
+  root.add(plate);
+  const shaftMat = new T.MeshBasicMaterial({color:0xffdf78,transparent:true,opacity:.82,depthWrite:false});
+  const shaft=new T.Mesh(new T.CylinderGeometry(.011,.026,2.35,6),shaftMat);
+  shaft.position.y=1.18;
   root.add(shaft);
-  return {root,pulse,disc};
+  return {root,shaderMat,plate,shaft,shaftMat};
 }
 
 export function enterDragon(e,manager) {
@@ -71,7 +143,9 @@ export function countBreak(e,dmg,manager) {
   d.shot=1.15;
   d.wait=3;
   manager.sound.playBladeDeflect();
-  manager.particles.spawnImpactSparks(d.rig.pearl.getWorldPosition(vec()),vec(0,1,0),0xffca52,28);
+  const pearlPos = d.rig.pearl.getWorldPosition(vec());
+  manager.particles.spawnImpactSparks(pearlPos,vec(0,1,0),0xffca52,28);
+  manager.particles.spawnShockwaveRing?.(pearlPos, 0x38d8c8, 3.8, 0.44);
 }
 
 function cast(d,e,player,manager,callbacks) {
@@ -178,12 +252,22 @@ export function updateDragon(e,dt,player,manager,callbacks) {
   if(d.charge>0){
     d.charge-=dt;
     d.warning=false;
+    const rem = Math.max(.01, d.charge / d.duration);
+    const cb = typeof document !== "undefined" && document.body.classList.contains("colorblind-mode") ? 1 : 0;
     for(const m of d.marks){
       if(!m.root.visible) continue;
-      m.pulse.scale.setScalar(Math.max(.01,d.charge/d.duration));
-      m.disc.material.opacity=.16+.07*Math.sin(19*d.t);
       const dx=m.root.position.x-player.pos.x,dz=m.root.position.z-player.pos.z;
-      if(dx*dx+dz*dz<d.radius*d.radius) d.warning=true;
+      const inside = dx*dx+dz*dz<d.radius*d.radius;
+      if(inside) d.warning=true;
+      const u = m.shaderMat.uniforms;
+      u.uTime.value = d.t;
+      u.uRemain.value = rem;
+      u.uDanger.value = inside ? 1 : 0;
+      u.uColorblind.value = cb;
+      if (m.shaftMat) {
+        m.shaftMat.opacity = 0.52 + 0.45 * (1 - rem);
+        m.shaft.scale.set(1 + (1 - rem) * 0.8, 1, 1 + (1 - rem) * 0.8);
+      }
     }
     if(d.charge<=0) strike(d,e,player,manager,callbacks);
     return;

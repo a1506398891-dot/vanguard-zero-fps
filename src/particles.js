@@ -34,12 +34,15 @@ export class ParticleSystem {
     this.geoUnitBeam.rotateX(Math.PI / 2);
     this.geoSpark = new THREE.BoxGeometry(0.052, 0.052, 0.26);
     this.geoDebris = new THREE.DodecahedronGeometry(0.085, 0);
-    this.geoRing = new THREE.RingGeometry(0.30, 0.56, 28);
-    this.geoSlash = new THREE.RingGeometry(0.88, 1.56, 22, 1, -0.92, 1.84);
+    this.geoRing = new THREE.RingGeometry(0.30, 0.56, 36);
+    this.geoSlash = new THREE.RingGeometry(0.88, 1.56, 28, 1, -0.92, 1.84);
     this.geoSphere = new THREE.SphereGeometry(1, 14, 10);
     this.geoDecal = new THREE.PlaneGeometry(1, 1);
     this.geoRocket = new THREE.ConeGeometry(0.11, 0.54, 8);
     this.geoRocket.rotateX(Math.PI / 2);
+
+    // 共享着色器时间 uniform（单次每帧写入，驱动全部飞白刀气、渗墨冲击环与朱雀墨火阵）
+    this.uVfxTime = { value: 0 };
 
     this.inkSplatTex = this._createInkSplatTexture();
     this.inkMistTex = this._createInkMistTexture();
@@ -64,15 +67,49 @@ export class ParticleSystem {
       }),
       this.vfxGroup
     );
-    // 水墨晕染扩散环池
-    this.ringPool = this._makePool(32, this.geoRing, () =>
-      new THREE.MeshBasicMaterial({
-        color: 0x1a2029,
-        transparent: true,
-        opacity: 0.78,
-        side: THREE.DoubleSide,
-        depthWrite: false,
-      }),
+    // 水墨宣纸渗墨扩散冲击波池（定制 GLSL：毛笔晕边波纹 + 焦墨内沿 + 矿彩外锋，告别硬边几何圆环！）
+    this.ringPool = this._makePool(
+      32,
+      this.geoRing,
+      () =>
+        new THREE.ShaderMaterial({
+          uniforms: {
+            uTime: this.uVfxTime,
+            uColor: { value: new THREE.Color(0x1a2029) },
+            uOpacity: { value: 0.78 },
+          },
+          transparent: true,
+          side: THREE.DoubleSide,
+          depthWrite: false,
+          vertexShader: `
+            varying vec2 vLocalPos;
+            void main() {
+              vLocalPos = position.xy;
+              gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+            }
+          `,
+          fragmentShader: `
+            uniform float uTime;
+            uniform vec3 uColor;
+            uniform float uOpacity;
+            varying vec2 vLocalPos;
+            void main() {
+              float r = length(vLocalPos);
+              float ang = atan(vLocalPos.y, vLocalPos.x);
+              float wob = sin(ang * 11.0 + uTime * 3.2) * 0.065 + cos(ang * 19.0 - uTime * 4.4) * 0.042;
+              float rn = clamp((r - 0.30) / 0.26 + wob, 0.0, 1.0);
+              float innerFade = smoothstep(0.02, 0.48, rn);
+              float outerEdge = 1.0 - smoothstep(0.70, 0.98, rn);
+              float bristle = 0.76 + 0.24 * sin(ang * 29.0 + rn * 10.0) * cos(ang * 13.0 - uTime * 2.0);
+              float crest = smoothstep(0.45, 0.82, rn);
+              vec3 inkCore = mix(vec3(0.07, 0.10, 0.14), uColor, 0.55 + 0.45 * crest);
+              vec3 finalCol = inkCore * (0.92 + 0.32 * crest);
+              float alpha = innerFade * outerEdge * bristle * uOpacity;
+              if (alpha < 0.01) discard;
+              gl_FragColor = vec4(finalCol, alpha);
+            }
+          `,
+        }),
       this.vfxGroup
     );
     // 泼墨浓烟/朱砂焰爆炸球池
@@ -115,39 +152,92 @@ export class ParticleSystem {
       this.vfxGroup
     );
 
-    // 8 个朱雀焚天明王「焦土墨火阵」对象池（预警外环 + 焦土烈焰内盘，零动态分配、免法线黑框！）
-    this.geoFireDisc = new THREE.CircleGeometry(1, 28);
+    // 8 个朱雀焚天明王「焦土墨火阵」定制 GLSL 符阵对象池（旋转八卦离火符环 + 焦墨灼边 + 翻涌离火流焰，单 DrawCall 零纯色感！）
+    this.geoFireDisc = new THREE.CircleGeometry(1, 36);
     this.geoFireDisc.rotateX(-Math.PI / 2);
-    this.geoFireRim = new THREE.RingGeometry(0.84, 1.0, 28);
-    this.geoFireRim.rotateX(-Math.PI / 2);
     this.fireZonePool = [];
     for (let i = 0; i < 8; i++) {
       const grp = new THREE.Group();
-      const discMat = new THREE.MeshBasicMaterial({
-        map: this.inkSplatTex,
-        color: 0xd9381e,
+      const shaderMat = new THREE.ShaderMaterial({
+        uniforms: {
+          uTime: this.uVfxTime,
+          uProgress: { value: 0.0 },
+          uIgnited: { value: 0.0 },
+          uFade: { value: 1.0 },
+        },
         transparent: true,
-        opacity: 0.36,
+        side: THREE.DoubleSide,
         depthWrite: false,
         polygonOffset: true,
         polygonOffsetFactor: -2,
         polygonOffsetUnits: -2,
+        vertexShader: `
+          varying vec2 vUv;
+          void main() {
+            vUv = uv;
+            gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+          }
+        `,
+        fragmentShader: `
+          uniform float uTime;
+          uniform float uProgress;
+          uniform float uIgnited;
+          uniform float uFade;
+          varying vec2 vUv;
+
+          void main() {
+            vec2 p = vUv * 2.0 - 1.0;
+            float r = length(p);
+            float ang = atan(p.y, p.x);
+
+            // 有机焦墨宣纸灼边扰动
+            float wob = 0.036 * sin(ang * 9.0 + uTime * 2.1) + 0.020 * cos(ang * 15.0 - uTime * 3.0);
+            float rr = r + wob;
+            if (rr > 0.99) discard;
+
+            // 外圈锐利旋转八段朱砂/鎏金八卦符纹火环 + 细焦墨灼痕外缘
+            float rotAng = ang + uTime * mix(1.15, -1.55, uIgnited);
+            float runeSeg = smoothstep(0.16, 0.36, abs(sin(rotAng * 4.0)));
+            float outerRing = smoothstep(0.83, 0.865, rr) * (1.0 - smoothstep(0.895, 0.935, rr));
+            float innerSeal = smoothstep(0.57, 0.595, rr) * (1.0 - smoothstep(0.61, 0.635, rr));
+            float charRim = smoothstep(0.89, 0.94, rr) * (1.0 - smoothstep(0.955, 0.99, rr));
+            float runeMask = outerRing * (0.28 + 0.72 * runeSeg) + innerSeal * 0.50;
+
+            // 焦墨边缘晕染 + 翻涌离火流焰纹理
+            float swirl1 = sin(p.x * 8.5 + sin(p.y * 7.2 + uTime * 2.4) * 1.6 - uTime * 1.8);
+            float swirl2 = cos(p.y * 9.0 - cos(p.x * 7.6 - uTime * 2.9) * 1.5 + uTime * 2.1);
+            float flame = clamp(0.5 + 0.32 * swirl1 + 0.24 * swirl2, 0.0, 1.0);
+            float radialGlow = 1.0 - smoothstep(0.08, 0.90, rr);
+
+            // 预警阶段：内圈随 uProgress 扩张蓄力波 + 锐利金朱预警符环
+            float warnSweep = (1.0 - smoothstep(max(0.02, uProgress * 0.84 - 0.06), max(0.06, uProgress * 0.84 + 0.02), r));
+            float warnCrest = smoothstep(max(0.0, uProgress * 0.84 - 0.10), max(0.04, uProgress * 0.84), r) * warnSweep;
+            vec3 warnCol = mix(vec3(0.14, 0.06, 0.05), vec3(0.96, 0.64, 0.18), clamp(warnCrest * 1.2 + runeMask, 0.0, 1.0));
+            float warnAlpha = clamp(warnSweep * 0.20 + warnCrest * 0.45 + runeMask * 0.88 + charRim * 0.32, 0.0, 0.88);
+
+            // 轰燃阶段：外缘焦墨灼痕 + 炽烈朱砂焰海 + 锐利鎏金符脉
+            vec3 scorchInk = vec3(0.08, 0.045, 0.045);
+            vec3 vermilion = vec3(0.86, 0.18, 0.09);
+            vec3 moltenGold = vec3(1.0, 0.76, 0.24);
+            vec3 burnCol = mix(scorchInk, vermilion, smoothstep(0.20, 0.74, flame * 0.74 + radialGlow * 0.44));
+            burnCol = mix(burnCol, moltenGold, smoothstep(0.68, 0.96, flame * (0.62 + 0.55 * radialGlow)) + runeMask * 0.78);
+            burnCol = mix(burnCol, scorchInk, charRim * 0.78);
+            float burnBody = (1.0 - smoothstep(0.76, 0.96, rr)) * (0.34 + 0.36 * flame);
+            float burnAlpha = clamp(burnBody + runeMask * 0.84 + charRim * 0.52, 0.0, 0.90);
+
+            vec3 col = mix(warnCol, burnCol, uIgnited);
+            float alpha = mix(warnAlpha, burnAlpha, uIgnited) * uFade;
+            if (alpha < 0.01) discard;
+            gl_FragColor = vec4(col, alpha);
+          }
+        `,
       });
-      const rimMat = new THREE.MeshBasicMaterial({
-        color: 0xf4a026,
-        transparent: true,
-        opacity: 0.84,
-        side: THREE.DoubleSide,
-        depthWrite: false,
-      });
-      const disc = new THREE.Mesh(this.geoFireDisc, discMat);
-      const rim = new THREE.Mesh(this.geoFireRim, rimMat);
-      rim.position.y = 0.03;
-      grp.add(disc, rim);
+      const disc = new THREE.Mesh(this.geoFireDisc, shaderMat);
+      grp.add(disc);
       grp.visible = false;
       grp.frustumCulled = false;
       this.vfxGroup.add(grp);
-      this.fireZonePool.push({ grp, disc, rim, discMat, rimMat });
+      this.fireZonePool.push({ grp, disc, shaderMat });
     }
 
     // 惊鸿狙击机甲朱砂预警红丝线池
@@ -178,17 +268,54 @@ export class ParticleSystem {
       this.rocketPool.push(m);
     }
 
-    // 断墨陌刀挥砍新月刀气弧对象池（挂入 vfxGroup 免黑框）
+    // 断墨陌刀挥砍与「孤鸿斩月波」定制 GLSL 狼毫飞白新月刀气池（尖锋收尾 + 狼毫飞白枯笔 + S·墨神御墨金芒！）
     this.slashPool = this._makePool(
       8,
       this.geoSlash,
       () =>
-        new THREE.MeshBasicMaterial({
-          color: 0x141a22,
+        new THREE.ShaderMaterial({
+          uniforms: {
+            uTime: this.uVfxTime,
+            uColor: { value: new THREE.Color(0x229e96) },
+            uInkSpine: { value: new THREE.Color(0x10161e) },
+            uOpacity: { value: 0.90 },
+          },
           transparent: true,
-          opacity: 0.90,
           side: THREE.DoubleSide,
           depthWrite: false,
+          vertexShader: `
+            varying vec2 vLocalPos;
+            void main() {
+              vLocalPos = position.xy;
+              gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+            }
+          `,
+          fragmentShader: `
+            uniform float uTime;
+            uniform vec3 uColor;
+            uniform vec3 uInkSpine;
+            uniform float uOpacity;
+            varying vec2 vLocalPos;
+            void main() {
+              float r = length(vLocalPos);
+              float rn = clamp((r - 0.88) / 0.68, 0.0, 1.0);
+              float ang = atan(vLocalPos.y, vLocalPos.x);
+              float an = clamp((ang + 0.92) / 1.84, 0.0, 1.0);
+
+              // 中锋起笔、回锋收尖：两端自然削成凌厉月牙锋尖
+              float tipTaper = smoothstep(0.0, 0.24, an) * (1.0 - smoothstep(0.74, 1.0, an));
+              // 狼毫飞白丝缕（沿刀弧纵向劈开浓淡笔触）
+              float bristle = 0.56 + 0.44 * sin(rn * 36.0 + sin(an * 11.0 - uTime * 7.0) * 1.4) * cos(rn * 19.0 - an * 8.0);
+              float edgeMask = smoothstep(0.05, 0.52, rn) * (1.0 - smoothstep(0.84, 1.0, rn));
+              float razorRim = smoothstep(0.66, 0.92, rn);
+
+              vec3 bodyCol = mix(uInkSpine, uColor, smoothstep(0.18, 0.72, rn));
+              vec3 finalCol = mix(bodyCol, mix(uColor, vec3(1.0, 0.94, 0.78), 0.42), razorRim);
+              float alpha = tipTaper * edgeMask * mix(0.45, 1.0, bristle) * uOpacity;
+              if (alpha < 0.015) discard;
+              gl_FragColor = vec4(finalCol, alpha);
+            }
+          `,
         }),
       this.vfxGroup
     );
@@ -582,8 +709,8 @@ export class ParticleSystem {
       const ring = this._acquire(this.ringPool);
       if (!ring) break;
       const d = (len * i) / (count + 1);
-      ring.material.color.setHex(i % 2 === 0 ? coreColor : 0x181f28);
-      ring.material.opacity = 0.80;
+      ring.material.uniforms.uColor.value.setHex(i % 2 === 0 ? coreColor : 0x181f28);
+      ring.material.uniforms.uOpacity.value = 0.84;
       ring.position.copy(start).addScaledVector(udir, d);
       ring.lookAt(end);
       ring.scale.setScalar(0.32);
@@ -617,18 +744,20 @@ export class ParticleSystem {
     });
   }
 
-  /** 断墨陌刀挥砍刀气弧（焦墨外刃 + 朱砂/翡翠内锋双层新月横扫！） */
-  spawnBladeSlash(origin, forward, right, up, comboStep = 0) {
+  /** 断墨陌刀挥砍飞白水墨刀气弧（焦墨外刃 + 翡翠/朱砂/S·墨神御墨金芒双层新月横扫！） */
+  spawnBladeSlash(origin, forward, right, up, comboStep = 0, golden = false) {
+    const accent = golden ? 0xf2be42 : comboStep === 2 ? 0xd93022 : 0x229e96;
     const layers = [
-      { col: 0x121820, scale: 1.05, op: 0.88, life: 0.24, dist: 1.35 },
-      { col: comboStep === 2 ? 0xd93022 : 0x229e96, scale: 0.90, op: 0.94, life: 0.20, dist: 1.42 },
+      { col: golden ? 0xc88a20 : 0x18242e, spine: 0x0d1218, scale: 1.08, op: 0.90, life: 0.25, dist: 1.35 },
+      { col: accent, spine: 0x121922, scale: 0.94, op: 0.96, life: 0.21, dist: 1.42 },
     ];
     const rollAngle = comboStep === 0 ? -0.42 : comboStep === 1 ? 0.36 : Math.PI * 0.48;
     for (const ly of layers) {
       const m = this._acquire(this.slashPool);
       if (!m) break;
-      m.material.color.setHex(ly.col);
-      m.material.opacity = ly.op;
+      m.material.uniforms.uColor.value.setHex(ly.col);
+      m.material.uniforms.uInkSpine.value.setHex(ly.spine);
+      m.material.uniforms.uOpacity.value = ly.op;
       m.position.copy(origin).addScaledVector(forward, ly.dist).addScaledVector(up, -0.14);
       m.lookAt(m.position.clone().add(up));
       m.rotateZ(rollAngle);
@@ -644,26 +773,28 @@ export class ParticleSystem {
     }
   }
 
-  /** 断墨陌刀 F 键秘式「孤鸿斩月波」：向前飞驰 20m 的巨型弯月青金剑气波（穿透敌阵并顺带弹反沿途敌弹！） */
-  spawnBladeWave(origin, dir, speed = 34, maxDist = 20, damage = 195, onStep = null) {
+  /** 断墨陌刀 F 键秘式「孤鸿斩月波」：向前飞驰 20m 的巨型飞白弯月青金/御墨金芒剑气波（穿透敌阵并顺带弹反沿途敌弹！） */
+  spawnBladeWave(origin, dir, speed = 34, maxDist = 20, damage = 195, onStep = null, golden = false) {
     const outer = this._acquire(this.slashPool);
     const inner = this._acquire(this.slashPool);
     if (!outer) return;
     const udir = dir.clone().normalize();
     const pos = origin.clone().addScaledVector(udir, 1.35);
 
-    outer.material.color.setHex(0x121822);
-    outer.material.opacity = 0.92;
+    outer.material.uniforms.uColor.value.setHex(golden ? 0xd49622 : 0x1a5662);
+    outer.material.uniforms.uInkSpine.value.setHex(0x0e141c);
+    outer.material.uniforms.uOpacity.value = 0.94;
     outer.position.copy(pos);
     outer.lookAt(pos.clone().add(new THREE.Vector3(0, 1, 0)));
-    outer.scale.setScalar(1.48);
+    outer.scale.setScalar(1.52);
 
     if (inner) {
-      inner.material.color.setHex(0x20b2a8);
-      inner.material.opacity = 0.95;
+      inner.material.uniforms.uColor.value.setHex(golden ? 0xffd458 : 0x24c6ba);
+      inner.material.uniforms.uInkSpine.value.setHex(golden ? 0x643c0c : 0x122630);
+      inner.material.uniforms.uOpacity.value = 0.98;
       inner.position.copy(pos);
       inner.lookAt(pos.clone().add(new THREE.Vector3(0, 1, 0)));
-      inner.scale.setScalar(1.24);
+      inner.scale.setScalar(1.26);
     }
 
     this.bladeWaves.push({
@@ -679,7 +810,7 @@ export class ParticleSystem {
       life: maxDist / Math.max(1, speed) + 0.08,
       onStep,
     });
-    this.spawnFlashLight(pos, 0x20b2a8, 16, 0.20);
+    this.spawnFlashLight(pos, golden ? 0xf2be42 : 0x20b2a8, 16, 0.20);
   }
 
   /** 穿云诸葛连弩重力抛物线穿透羽箭 */
@@ -828,8 +959,8 @@ export class ParticleSystem {
     // 3. 地面扩散焦墨冲击晕圈
     const ring = this._acquire(this.ringPool);
     if (ring) {
-      ring.material.color.setHex(colorHex === 0x269952 || colorHex === 0x55ff44 ? 0x269952 : 0x161c24);
-      ring.material.opacity = 0.82;
+      ring.material.uniforms.uColor.value.setHex(colorHex === 0x269952 || colorHex === 0x55ff44 ? 0x269952 : 0x161c24);
+      ring.material.uniforms.uOpacity.value = 0.86;
       ring.position.copy(pos);
       ring.rotation.set(-Math.PI / 2, 0, 0);
       ring.scale.setScalar(0.55 * scale);
@@ -876,8 +1007,8 @@ export class ParticleSystem {
     for (const sp of specs) {
       const ring = this._acquire(this.ringPool);
       if (!ring) break;
-      ring.material.color.setHex(sp.col);
-      ring.material.opacity = sp.op;
+      ring.material.uniforms.uColor.value.setHex(sp.col);
+      ring.material.uniforms.uOpacity.value = sp.op;
       ring.position.set(groundPos.x, groundPos.y + sp.y, groundPos.z);
       ring.rotation.set(-Math.PI / 2, 0, 0);
       ring.scale.setScalar(1.2);
@@ -900,25 +1031,24 @@ export class ParticleSystem {
   spawnGroundWarningRing(pos, radius = 4.2, colorHex = 0xd93022) {
     const ring = this._acquire(this.ringPool);
     if (!ring) return;
-    ring.material.color.setHex(colorHex);
-    ring.material.opacity = 0.72;
+    ring.material.uniforms.uColor.value.setHex(colorHex);
+    ring.material.uniforms.uOpacity.value = 0.78;
     ring.position.set(pos.x, Math.max(0.1, pos.y + 0.14), pos.z);
     ring.rotation.set(-Math.PI / 2, 0, 0);
     ring.scale.setScalar(radius);
     this.rings.push({ mesh: ring, life: 0.36, maxLife: 0.36, expandRate: 6.8 });
   }
 
-  /** 朱雀焚天明王「焦土墨火阵」：先 1.05s 预警蓄力，再持续 4.6s 燃烧灼伤区域（支持 E 瞬步躲避！） */
+  /** 朱雀焚天明王「焦土墨火阵」：先 1.05s 八卦符阵预警蓄力，再持续 4.6s 离火焦土灼烧（GLSL 实时演绎！） */
   spawnFireZone(pos, radius = 4.2, warnDur = 1.05, burnDur = 4.6, dps = 22, onIgnite = null) {
     const slot = this.fireZonePool.find((s) => !s.grp.visible);
     if (!slot) return null;
     slot.grp.visible = true;
     slot.grp.position.set(pos.x, Math.max(0.08, pos.y + 0.08), pos.z);
     slot.grp.scale.setScalar(radius);
-    slot.discMat.color.setHex(0xe89c28);
-    slot.discMat.opacity = 0.16;
-    slot.rimMat.color.setHex(0xf4b63e);
-    slot.rimMat.opacity = 0.85;
+    slot.shaderMat.uniforms.uProgress.value = 0.05;
+    slot.shaderMat.uniforms.uIgnited.value = 0.0;
+    slot.shaderMat.uniforms.uFade.value = 1.0;
     const zone = {
       slot,
       pos: new THREE.Vector3(pos.x, Math.max(0.05, pos.y), pos.z),
@@ -937,6 +1067,7 @@ export class ParticleSystem {
   }
 
   update(dt, hitCheckFn = null, cameraPos = null) {
+    this.uVfxTime.value += dt;
     if (this.dust) {
       this.dust.rotation.y += dt * 0.022;
       this.dust.position.y = Math.sin(performance.now() * 0.0005) * 0.35;
@@ -1028,7 +1159,7 @@ export class ParticleSystem {
         sl.mesh.position.addScaledVector(sl.vel, dt);
         sl.mesh.scale.addScalar(dt * 3.8);
         sl.mesh.rotateZ(sl.spin * dt * 0.35);
-        sl.mesh.material.opacity = t * sl.startOp;
+        sl.mesh.material.uniforms.uOpacity.value = t * sl.startOp;
       }
     }
 
@@ -1042,11 +1173,11 @@ export class ParticleSystem {
       bw.traveled += stepVec.length();
       bw.mesh.rotateZ(dt * 3.2);
       const fade = Math.max(0.15, Math.min(1, 1.0 - bw.traveled / bw.maxDist));
-      bw.mesh.material.opacity = 0.92 * fade;
+      bw.mesh.material.uniforms.uOpacity.value = 0.94 * fade;
       if (bw.innerMesh) {
         bw.innerMesh.position.copy(bw.mesh.position);
         bw.innerMesh.rotation.copy(bw.mesh.rotation);
-        bw.innerMesh.material.opacity = 0.95 * fade;
+        bw.innerMesh.material.uniforms.uOpacity.value = 0.98 * fade;
       }
 
       bw.trailTimer -= dt;
@@ -1149,36 +1280,30 @@ export class ParticleSystem {
       } else {
         const t = r.life / r.maxLife;
         r.mesh.scale.addScalar(r.expandRate * dt);
-        r.mesh.material.opacity = t * 0.80;
+        r.mesh.material.uniforms.uOpacity.value = t * 0.84;
       }
     }
 
-    // 朱雀焚天明王「焦土墨火阵」演进（预警脉动 -> 轰燃焦土 -> 升腾火星与墨火烟）
+    // 朱雀焚天明王「焦土墨火阵」演进（GLSL 八卦符阵预警蓄力 -> 离火轰燃 -> 升腾火星与焦墨淡出）
     for (let i = this.fireZones.length - 1; i >= 0; i--) {
       const fz = this.fireZones[i];
+      const u = fz.slot.shaderMat.uniforms;
       if (!fz.ignited) {
         fz.warnLeft -= dt;
         const pct = 1.0 - Math.max(0, fz.warnLeft) / Math.max(0.1, fz.warnDur);
-        fz.slot.disc.scale.setScalar(0.28 + pct * 0.72);
-        fz.slot.discMat.opacity = 0.14 + pct * 0.24;
-        fz.slot.rim.rotation.y += dt * 2.4;
+        u.uProgress.value = pct;
+        u.uIgnited.value = 0.0;
+        u.uFade.value = 1.0;
         if (fz.warnLeft <= 0) {
           fz.ignited = true;
-          fz.slot.disc.scale.setScalar(1.0);
-          fz.slot.discMat.color.setHex(0xd42c1a);
-          fz.slot.discMat.opacity = 0.48;
-          fz.slot.rimMat.color.setHex(0xff7624);
-          fz.slot.rimMat.opacity = 0.92;
+          u.uProgress.value = 1.0;
+          u.uIgnited.value = 1.0;
           this.spawnInkMist(fz.pos.clone().add(new THREE.Vector3(0, 0.45, 0)), fz.radius * 0.45, 0.75, 0xc8301c, 0.46);
           if (fz.onIgnite) fz.onIgnite(fz);
         }
       } else {
         fz.burnLeft -= dt;
-        const fade = Math.min(1.0, fz.burnLeft / 0.85);
-        const pulse = 0.42 + Math.sin(performance.now() * 0.012 + i) * 0.10;
-        fz.slot.discMat.opacity = pulse * fade;
-        fz.slot.rimMat.opacity = 0.85 * fade;
-        fz.slot.rim.rotation.y -= dt * 1.6;
+        u.uFade.value = Math.min(1.0, fz.burnLeft / 0.85);
         fz.sparkTimer -= dt;
         if (fz.sparkTimer <= 0 && fz.burnLeft > 0.3) {
           fz.sparkTimer = 0.14;

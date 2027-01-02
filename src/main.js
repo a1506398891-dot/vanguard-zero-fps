@@ -3,6 +3,7 @@ import { addJoinery } from "./pavilion.js";
 import * as THREE from "three";
 import { buildGate } from "./gate.js";
 import { buildDragon } from "./dragon.js";
+import { createThunderZoneMaterial } from "./thunder.js";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { DRACOLoader } from "three/addons/loaders/DRACOLoader.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
@@ -428,6 +429,7 @@ class VanguardZeroGame {
       this.particles.rocketPool[0],
       this.particles.slashPool[0],
       this.particles.arrowPool[0],
+      this.particles.fireZonePool[0]?.grp,
       this.enemies.projPool[0],
       this.enemies.pickupPools.medkit[0],
       this.enemies.pickupPools.ammo[0],
@@ -446,12 +448,21 @@ class VanguardZeroGame {
     }
     this.weapons.muzzleGroup.visible = true;
 
+    const thunderWarmGeo = new THREE.PlaneGeometry(1, 1);
+    const thunderWarmMat = createThunderZoneMaterial();
+    const thunderWarmMesh = new THREE.Mesh(thunderWarmGeo, thunderWarmMat);
+    thunderWarmMesh.position.set(0, 1.5, 16);
+    this.pipeline.worldScene.add(thunderWarmMesh);
+    tempNodes.push(thunderWarmMesh);
+
     this.pipeline.renderer.compile(this.pipeline.worldScene, this.pipeline.camera);
     this.pipeline.renderer.compile(this.pipeline.weaponScene, this.pipeline.weaponCamera);
     this.pipeline.render(0.016, 0.016, 0.5, false, 0.5);
 
     for (const m of poolSamples) m.visible = false;
     for (const n of tempNodes) this.pipeline.worldScene.remove(n);
+    thunderWarmGeo.dispose();
+    thunderWarmMat.dispose();
     for (const id of WEAPON_ORDER) {
       if (this.weapons.models[id]) this.weapons.models[id].wrapper.visible = prevVis[id];
     }
